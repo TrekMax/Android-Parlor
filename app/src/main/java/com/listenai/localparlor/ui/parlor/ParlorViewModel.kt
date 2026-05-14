@@ -2,6 +2,7 @@ package com.listenai.localparlor.ui.parlor
 
 import android.app.Application
 import android.graphics.Bitmap
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.listenai.localparlor.BuildConfig
@@ -27,6 +28,7 @@ import com.listenai.localparlor.core.tools.AssistantTools
 import com.listenai.localparlor.core.tts.AndroidStreamingTtsPlayer
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -103,6 +105,7 @@ class ParlorViewModel(application: Application) : AndroidViewModel(application) 
 
   private var recorder: VoiceActivityRecorder? = null
   private var activeJob: Job? = null
+  private var requestJob: Job? = null
   private var downloadObservationJob: Job? = null
   @Volatile private var inputSuppressed = false
   @Volatile private var latestFrame: Bitmap? = null
@@ -458,6 +461,7 @@ class ParlorViewModel(application: Application) : AndroidViewModel(application) 
   private fun submitAssistantRequest(audioPcm: ByteArray?, typedText: String?) {
     val text = typedText?.trim().orEmpty()
     if (_uiState.value.phase != ConversationPhase.Listening) return
+    if (requestJob?.isActive == true) return
     if (audioPcm?.isEmpty() == true || (audioPcm == null && text.isBlank())) return
     setInputSuppressed(true)
     val image =
@@ -474,82 +478,122 @@ class ParlorViewModel(application: Application) : AndroidViewModel(application) 
       )
     }
 
-    viewModelScope.launch {
-      val ttsChannel = Channel<String>(Channel.UNLIMITED)
-      val ttsJob =
-        launch {
-          tts.speak(
-            textFlow = ttsChannel.consumeAsFlow(),
-            onStarted = {
-              _uiState.update {
-                it.copy(phase = ConversationPhase.Speaking, statusText = "正在回答")
-              }
-            },
-            onFinished = {
-              viewModelScope.launch {
-                _uiState.update {
-                  it.copy(phase = ConversationPhase.Speaking, statusText = "回声冷却中")
-                }
-                delay(ECHO_COOLDOWN_MS)
-                setInputSuppressed(false)
-                _uiState.update {
-                  it.copy(
-                    phase = ConversationPhase.Listening,
-                    statusText = "正在听",
-                    currentTranscript = "",
-                    currentReply = "",
-                  )
-                }
-              }
-            },
-          )
-        }
-
-      engine
-        .respond(
-          AssistantRequest(
-            audioWav =
-              audioPcm?.let { WavEncoder.encodeMono16Bit(it, VoiceActivityRecorder.SAMPLE_RATE) },
-            text = text.ifBlank { null },
-            cameraFrame = image,
-            deterministicContext = null,
-            deterministicContextLookup = { transcript -> tools.lookupRequestContext(transcript) },
-          )
-        )
-        .collect { event ->
-          when (event) {
-            is AssistantEvent.Transcript -> {
-              _uiState.updateTurn(turn.id) {
-                it.copy(currentTranscript = event.text, turns = it.turns.replaceTurn(turn.id) { t -> t.copy(transcript = event.text) })
-              }
-            }
-
-            is AssistantEvent.ReplyDelta -> {
-              ttsChannel.trySend(event.text)
-              _uiState.updateTurn(turn.id) {
-                val reply = it.currentReply + event.text
-                it.copy(
-                  currentReply = reply,
-                  turns = it.turns.replaceTurn(turn.id) { t -> t.copy(reply = reply) },
-                )
-              }
-            }
-
-            AssistantEvent.Completed -> {
+    requestJob =
+      viewModelScope.launch {
+        val ttsChannel = Channel<String>(Channel.UNLIMITED)
+        var finishedByTts = false
+        val ttsJob =
+          launch {
+            try {
+              tts.speak(
+                textFlow = ttsChannel.consumeAsFlow(),
+                onStarted = {
+                  _uiState.update {
+                    it.copy(phase = ConversationPhase.Speaking, statusText = "正在回答")
+                  }
+                },
+                onFinished = {
+                  finishedByTts = true
+                  viewModelScope.launch { finishResponseAfterCooldown() }
+                },
+              )
+            } catch (throwable: Throwable) {
+              if (throwable is CancellationException) throw throwable
+              Log.w(TAG, "TTS 播放失败", throwable)
               ttsChannel.close()
-            }
-
-            is AssistantEvent.Failed -> {
-              ttsChannel.close()
-              setInputSuppressed(false)
               _uiState.update {
-                it.copy(phase = ConversationPhase.Disconnected, statusText = event.message)
+                if (it.phase == ConversationPhase.Disconnected) it
+                else it.copy(statusText = "语音播报不可用，已显示文字回复")
               }
             }
           }
+
+        try {
+          engine
+            .respond(
+              AssistantRequest(
+                audioWav =
+                  audioPcm?.let {
+                    WavEncoder.encodeMono16Bit(it, VoiceActivityRecorder.SAMPLE_RATE)
+                  },
+                text = text.ifBlank { null },
+                cameraFrame = image,
+                deterministicContext = null,
+                deterministicContextLookup = { transcript ->
+                  tools.lookupRequestContext(transcript)
+                },
+              )
+            )
+            .collect { event ->
+              when (event) {
+                is AssistantEvent.Transcript -> {
+                  _uiState.updateTurn(turn.id) {
+                    it.copy(
+                      currentTranscript = event.text,
+                      turns =
+                        it.turns.replaceTurn(turn.id) { t -> t.copy(transcript = event.text) },
+                    )
+                  }
+                }
+
+                is AssistantEvent.ReplyDelta -> {
+                  ttsChannel.trySend(event.text)
+                  _uiState.updateTurn(turn.id) {
+                    val reply = it.currentReply + event.text
+                    it.copy(
+                      currentReply = reply,
+                      turns = it.turns.replaceTurn(turn.id) { t -> t.copy(reply = reply) },
+                    )
+                  }
+                }
+
+                AssistantEvent.Completed -> {
+                  ttsChannel.close()
+                }
+
+                is AssistantEvent.Failed -> {
+                  ttsChannel.close()
+                  setInputSuppressed(false)
+                  _uiState.update {
+                    it.copy(phase = ConversationPhase.Disconnected, statusText = event.message)
+                  }
+                }
+              }
+            }
+        } catch (throwable: Throwable) {
+          if (throwable is CancellationException) throw throwable
+          Log.w(TAG, "推理请求失败", throwable)
+          ttsChannel.close()
+          setInputSuppressed(false)
+          _uiState.update {
+            it.copy(
+              phase = ConversationPhase.Disconnected,
+              statusText = throwable.message ?: "推理失败",
+            )
+          }
+        } finally {
+          ttsChannel.close()
+          ttsJob.join()
+          if (!finishedByTts && _uiState.value.phase != ConversationPhase.Disconnected) {
+            finishResponseAfterCooldown()
+          }
         }
-      ttsChannel.close()
-      ttsJob.join()
+      }
+  }
+
+  private suspend fun finishResponseAfterCooldown() {
+    _uiState.update {
+      it.copy(phase = ConversationPhase.Speaking, statusText = "回声冷却中")
+    }
+    delay(ECHO_COOLDOWN_MS)
+    setInputSuppressed(false)
+    _uiState.update {
+      it.copy(
+        phase = ConversationPhase.Listening,
+        statusText = "正在听",
+        currentTranscript = "",
+        currentReply = "",
+      )
     }
   }
 
@@ -575,6 +619,7 @@ class ParlorViewModel(application: Application) : AndroidViewModel(application) 
   }
 
   companion object {
+    private const val TAG = "ParlorViewModel"
     private const val ECHO_COOLDOWN_MS = 1_200L
   }
 }

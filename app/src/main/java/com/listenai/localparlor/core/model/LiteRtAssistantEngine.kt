@@ -96,23 +96,28 @@ class LiteRtAssistantEngine(
     suspend fun send(contents: Contents): String =
       suspendCancellableCoroutine { continuation ->
         val buffer = StringBuilder()
-        activeConversation.sendMessageAsync(
-          contents,
-          object : MessageCallback {
-            override fun onMessage(message: Message) {
-              buffer.clear()
-              buffer.append(message.toString())
-            }
+        runCatching {
+            activeConversation.sendMessageAsync(
+              contents,
+              object : MessageCallback {
+                override fun onMessage(message: Message) {
+                  buffer.clear()
+                  buffer.append(message.toString())
+                }
 
-            override fun onDone() {
-              if (continuation.isActive) continuation.resume(buffer.toString())
-            }
+                override fun onDone() {
+                  if (continuation.isActive) continuation.resume(buffer.toString())
+                }
 
-            override fun onError(throwable: Throwable) {
-              if (continuation.isActive) continuation.resume("")
-            }
-          },
-        )
+                override fun onError(throwable: Throwable) {
+                  if (continuation.isActive) continuation.resume("")
+                }
+              },
+            )
+          }
+          .onFailure {
+            if (continuation.isActive) continuation.resume("")
+          }
       }
 
     val typedText = request.text?.trim().orEmpty()
@@ -159,33 +164,39 @@ class LiteRtAssistantEngine(
       )
 
     var emitted = ""
-    activeConversation.sendMessageAsync(
-      Contents.of(answerContents),
-      object : MessageCallback {
-        override fun onMessage(message: Message) {
-          val cleaned =
-            ModelOutputParser.extractTaggedValue(message.toString(), "reply")
-              .ifBlank { ModelOutputParser.cleanReply(message.toString()) }
-          if (cleaned.length > emitted.length) {
-            val delta = cleaned.substring(emitted.length)
-            emitted = cleaned
-            trySend(AssistantEvent.ReplyDelta(delta))
-          }
-        }
+    runCatching {
+        activeConversation.sendMessageAsync(
+          Contents.of(answerContents),
+          object : MessageCallback {
+            override fun onMessage(message: Message) {
+              val cleaned =
+                ModelOutputParser.extractTaggedValue(message.toString(), "reply")
+                  .ifBlank { ModelOutputParser.cleanReply(message.toString()) }
+              if (cleaned.length > emitted.length) {
+                val delta = cleaned.substring(emitted.length)
+                emitted = cleaned
+                trySend(AssistantEvent.ReplyDelta(delta))
+              }
+            }
 
-        override fun onDone() {
-          trySend(AssistantEvent.Completed)
-          output.close()
-        }
+            override fun onDone() {
+              trySend(AssistantEvent.Completed)
+              output.close()
+            }
 
-        override fun onError(throwable: Throwable) {
-          trySend(AssistantEvent.Failed(throwable.message ?: "推理失败"))
-          output.close()
-        }
-      },
-    )
+            override fun onError(throwable: Throwable) {
+              trySend(AssistantEvent.Failed(throwable.message ?: "推理失败"))
+              output.close()
+            }
+          },
+        )
+      }
+      .onFailure { throwable ->
+        trySend(AssistantEvent.Failed(throwable.message ?: "推理失败"))
+        output.close()
+      }
 
-    awaitClose { activeConversation.cancelProcess() }
+    awaitClose { runCatching { activeConversation.cancelProcess() } }
   }
 
   override fun close() {

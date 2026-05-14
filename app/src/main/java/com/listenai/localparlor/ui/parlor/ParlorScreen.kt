@@ -17,6 +17,9 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -24,6 +27,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
@@ -48,7 +54,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -68,11 +73,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -165,6 +168,22 @@ fun ParlorScreen(
           TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
       )
     },
+    bottomBar = {
+      if (!state.showSettings) {
+        TextInputBar(
+          text = state.typedMessage,
+          enabled = state.phase == ConversationPhase.Listening,
+          onTextChange = viewModel::setTypedMessage,
+          onSubmit = viewModel::submitTypedMessage,
+          modifier =
+            Modifier.fillMaxWidth()
+              .background(MaterialTheme.colorScheme.background)
+              .imePadding()
+              .navigationBarsPadding()
+              .padding(horizontal = 16.dp, vertical = 10.dp),
+        )
+      }
+    },
   ) { contentPadding ->
     Column(
       modifier =
@@ -206,12 +225,6 @@ fun ParlorScreen(
         ConversationList(
           turns = state.turns,
           modifier = Modifier.fillMaxWidth().weight(1f),
-        )
-        TextInputBar(
-          text = state.typedMessage,
-          enabled = state.phase == ConversationPhase.Listening,
-          onTextChange = viewModel::setTypedMessage,
-          onSubmit = viewModel::submitTypedMessage,
         )
         if (!hasRecordPermission) {
           Button(
@@ -533,9 +546,10 @@ private fun TextInputBar(
   enabled: Boolean,
   onTextChange: (String) -> Unit,
   onSubmit: () -> Unit,
+  modifier: Modifier = Modifier,
 ) {
   Surface(
-    modifier = Modifier.fillMaxWidth(),
+    modifier = modifier,
     shape = RoundedCornerShape(8.dp),
     color = MaterialTheme.colorScheme.surfaceContainer,
   ) {
@@ -544,13 +558,14 @@ private fun TextInputBar(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      OutlinedTextField(
+      BasicTextField(
         value = text,
         onValueChange = onTextChange,
         modifier = Modifier.weight(1f),
         enabled = enabled,
         singleLine = true,
-        placeholder = { Text("输入文字对话") },
+        textStyle =
+          MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
         keyboardActions =
           KeyboardActions(
@@ -558,6 +573,33 @@ private fun TextInputBar(
               if (enabled && text.isNotBlank()) onSubmit()
             }
           ),
+        decorationBox = { innerTextField ->
+          Box(
+            modifier =
+              Modifier.fillMaxWidth()
+                .heightIn(min = 52.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .border(
+                  1.dp,
+                  MaterialTheme.colorScheme.outlineVariant,
+                  RoundedCornerShape(8.dp),
+                )
+                .padding(horizontal = 14.dp),
+            contentAlignment = Alignment.CenterStart,
+          ) {
+            if (text.isBlank()) {
+              Text(
+                "输入文字对话",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+            innerTextField()
+          }
+        },
       )
       IconButton(enabled = enabled && text.isNotBlank(), onClick = onSubmit) {
         Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send")
