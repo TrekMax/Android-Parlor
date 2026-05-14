@@ -33,12 +33,12 @@ class LiteRtAssistantEngine(
       runCatching { modelResolver.resolve(modelPath) }
         .getOrElse { throwable -> return throwable.message ?: "模型文件解析失败" }
     var lastError: Throwable? = null
-    LiteRtLoadPlan.visionBackendAttempts(loadMode).forEach { visionBackend ->
+    LiteRtLoadPlan.backendAttempts(loadMode).forEach { backendAttempt ->
       close()
-      val result = runCatching { initialize(model.absolutePath, visionBackend) }
+      val result = runCatching { initialize(model.absolutePath, backendAttempt) }
       if (result.isSuccess) return null
       lastError = result.exceptionOrNull()
-      Log.w(TAG, "LiteRT 初始化失败，visionBackend=$visionBackend", lastError)
+      Log.w(TAG, "LiteRT 初始化失败，backendAttempt=$backendAttempt", lastError)
     }
     close()
     val message = lastError?.message ?: "模型初始化失败"
@@ -46,16 +46,16 @@ class LiteRtAssistantEngine(
     else message
   }
 
-  private fun initialize(modelPath: String, visionBackend: VisionBackendMode) {
+  private fun initialize(modelPath: String, backendAttempt: LiteRtBackendAttempt) {
     var newEngine: Engine? = null
     try {
       val engineConfig =
         EngineConfig(
           modelPath = modelPath,
-          backend = Backend.CPU(),
-          audioBackend = Backend.CPU(),
-          visionBackend = visionBackend.toLiteRtBackend(),
-          maxNumTokens = 1024,
+          backend = backendAttempt.languageBackend.toLiteRtBackend(),
+          audioBackend = backendAttempt.audioBackend.toLiteRtBackend(),
+          visionBackend = backendAttempt.visionBackend.toLiteRtBackend(),
+          maxNumTokens = LiteRtLoadPlan.DEFAULT_MAX_NUM_TOKENS,
           cacheDir = context.cacheDir.absolutePath,
         )
       newEngine = Engine(engineConfig)
@@ -69,10 +69,10 @@ class LiteRtAssistantEngine(
     }
   }
 
-  private fun VisionBackendMode.toLiteRtBackend(): Backend =
+  private fun LiteRtBackendMode.toLiteRtBackend(): Backend =
     when (this) {
-      VisionBackendMode.Gpu -> Backend.GPU()
-      VisionBackendMode.Cpu -> Backend.CPU()
+      LiteRtBackendMode.Gpu -> Backend.GPU()
+      LiteRtBackendMode.Cpu -> Backend.CPU()
     }
 
   private fun systemInstruction(): Contents =

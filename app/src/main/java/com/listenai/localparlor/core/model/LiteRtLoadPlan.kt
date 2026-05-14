@@ -1,9 +1,15 @@
 package com.listenai.localparlor.core.model
 
-enum class VisionBackendMode {
+enum class LiteRtBackendMode {
   Gpu,
   Cpu,
 }
+
+data class LiteRtBackendAttempt(
+  val languageBackend: LiteRtBackendMode,
+  val visionBackend: LiteRtBackendMode,
+  val audioBackend: LiteRtBackendMode = LiteRtBackendMode.Cpu,
+)
 
 enum class ModelLoadMode(val label: String) {
   Gpu("GPU"),
@@ -12,10 +18,36 @@ enum class ModelLoadMode(val label: String) {
 }
 
 object LiteRtLoadPlan {
-  fun visionBackendAttempts(loadMode: ModelLoadMode): List<VisionBackendMode> =
+  const val DEFAULT_MAX_NUM_TOKENS = 4_000
+
+  fun backendAttempts(loadMode: ModelLoadMode): List<LiteRtBackendAttempt> =
     when (loadMode) {
-      ModelLoadMode.Gpu -> listOf(VisionBackendMode.Gpu)
-      ModelLoadMode.Cpu -> listOf(VisionBackendMode.Cpu)
-      ModelLoadMode.Auto -> listOf(VisionBackendMode.Gpu, VisionBackendMode.Cpu)
+      ModelLoadMode.Gpu ->
+        listOf(
+          LiteRtBackendAttempt(
+            languageBackend = LiteRtBackendMode.Gpu,
+            visionBackend = LiteRtBackendMode.Gpu,
+          )
+        )
+
+      ModelLoadMode.Cpu ->
+        listOf(
+          LiteRtBackendAttempt(
+            languageBackend = LiteRtBackendMode.Cpu,
+            visionBackend = LiteRtBackendMode.Cpu,
+          )
+        )
+
+      ModelLoadMode.Auto ->
+        listOf(
+          LiteRtBackendAttempt(
+            languageBackend = LiteRtBackendMode.Gpu,
+            visionBackend = LiteRtBackendMode.Gpu,
+          ),
+          LiteRtBackendAttempt(
+            languageBackend = LiteRtBackendMode.Cpu,
+            visionBackend = LiteRtBackendMode.Cpu,
+          ),
+        )
     }
 }

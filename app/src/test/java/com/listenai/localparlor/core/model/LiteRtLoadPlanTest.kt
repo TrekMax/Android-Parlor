@@ -5,26 +5,57 @@ import org.junit.Test
 
 class LiteRtLoadPlanTest {
   @Test
-  fun visionBackendAttempts_usesGpuOnlyForGpuMode() {
+  fun backendAttempts_usesGpuForMainAndVisionBackendsInGpuMode() {
     assertEquals(
-      listOf(VisionBackendMode.Gpu),
-      LiteRtLoadPlan.visionBackendAttempts(ModelLoadMode.Gpu),
+      listOf(
+        LiteRtBackendAttempt(
+          languageBackend = LiteRtBackendMode.Gpu,
+          visionBackend = LiteRtBackendMode.Gpu,
+          audioBackend = LiteRtBackendMode.Cpu,
+        )
+      ),
+      LiteRtLoadPlan.backendAttempts(ModelLoadMode.Gpu),
     )
   }
 
   @Test
-  fun visionBackendAttempts_usesCpuOnlyForCpuMode() {
+  fun backendAttempts_usesCpuForMainAndVisionBackendsInCpuMode() {
     assertEquals(
-      listOf(VisionBackendMode.Cpu),
-      LiteRtLoadPlan.visionBackendAttempts(ModelLoadMode.Cpu),
+      listOf(
+        LiteRtBackendAttempt(
+          languageBackend = LiteRtBackendMode.Cpu,
+          visionBackend = LiteRtBackendMode.Cpu,
+          audioBackend = LiteRtBackendMode.Cpu,
+        )
+      ),
+      LiteRtLoadPlan.backendAttempts(ModelLoadMode.Cpu),
     )
   }
 
   @Test
-  fun visionBackendAttempts_fallsBackFromGpuToCpuForAutoMode() {
+  fun backendAttempts_fallsBackFromGpuToCpuForAutoMode() {
     assertEquals(
-      listOf(VisionBackendMode.Gpu, VisionBackendMode.Cpu),
-      LiteRtLoadPlan.visionBackendAttempts(ModelLoadMode.Auto),
+      listOf(
+        LiteRtBackendAttempt(
+          languageBackend = LiteRtBackendMode.Gpu,
+          visionBackend = LiteRtBackendMode.Gpu,
+          audioBackend = LiteRtBackendMode.Cpu,
+        ),
+        LiteRtBackendAttempt(
+          languageBackend = LiteRtBackendMode.Cpu,
+          visionBackend = LiteRtBackendMode.Cpu,
+          audioBackend = LiteRtBackendMode.Cpu,
+        ),
+      ),
+      LiteRtLoadPlan.backendAttempts(ModelLoadMode.Auto),
+    )
+  }
+
+  @Test
+  fun defaultMaxNumTokens_matchesGemma4Default() {
+    assertEquals(
+      4_000,
+      LiteRtLoadPlan.DEFAULT_MAX_NUM_TOKENS,
     )
   }
 }
