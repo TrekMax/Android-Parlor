@@ -5,8 +5,13 @@ import android.graphics.Bitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.listenai.localparlor.BuildConfig
+import com.listenai.localparlor.core.audio.EnergyVad
+import com.listenai.localparlor.core.audio.VadConfig
+import com.listenai.localparlor.core.audio.VadDebugSnapshot
+import com.listenai.localparlor.core.audio.VadState
 import com.listenai.localparlor.core.audio.VoiceActivityRecorder
 import com.listenai.localparlor.core.audio.WavEncoder
+import com.listenai.localparlor.core.audio.sanitized
 import com.listenai.localparlor.core.model.AssistantEngine
 import com.listenai.localparlor.core.model.AssistantEvent
 import com.listenai.localparlor.core.model.AssistantRequest
@@ -40,6 +45,11 @@ enum class ConversationPhase(val label: String) {
   Disconnected("Disconnected"),
 }
 
+enum class CameraFacing(val label: String) {
+  Back("后置"),
+  Front("前置"),
+}
+
 data class ConversationTurn(
   val id: String = UUID.randomUUID().toString(),
   val transcript: String = "",
@@ -51,10 +61,17 @@ data class ParlorUiState(
   val phase: ConversationPhase = ConversationPhase.Loading,
   val statusText: String = "正在准备本地会话",
   val cameraEnabled: Boolean = true,
+  val cameraFacing: CameraFacing = CameraFacing.Back,
   val amplitude: Float = 0f,
   val waveform: List<Float> = List(28) { 0f },
+  val vadConfig: VadConfig = VadConfig(),
+  val vadState: VadState = VadState.Idle,
+  val vadEvent: String = "None",
+  val vadTransition: String = "Idle -> Idle",
+  val inputSuppressed: Boolean = false,
   val currentTranscript: String = "",
   val currentReply: String = "",
+  val typedMessage: String = "",
   val turns: List<ConversationTurn> = emptyList(),
   val models: List<LocalModel> = emptyList(),
   val selectedModelPath: String? = null,
@@ -95,6 +112,7 @@ class ParlorViewModel(application: Application) : AndroidViewModel(application) 
       it.copy(
         downloadUrl = modelSettingsStore.downloadUrl,
         modelLoadMode = modelSettingsStore.modelLoadMode,
+        vadConfig = modelSettingsStore.vadConfig,
       )
     }
     refreshModels()
@@ -155,6 +173,28 @@ class ParlorViewModel(application: Application) : AndroidViewModel(application) 
         statusText = if (it.cameraEnabled) "摄像头已关闭" else "摄像头已打开",
       )
     }
+  }
+
+  fun toggleCameraFacing() {
+    _uiState.update {
+      it.copy(
+        cameraFacing =
+          when (it.cameraFacing) {
+            CameraFacing.Back -> CameraFacing.Front
+            CameraFacing.Front -> CameraFacing.Back
+          }
+      )
+    }
+  }
+
+  fun setTypedMessage(message: String) {
+    _uiState.update { it.copy(typedMessage = message) }
+  }
+
+  fun submitTypedMessage() {
+    val text = _uiState.value.typedMessage.trim()
+    if (text.isBlank()) return
+    submitAssistantRequest(audioPcm = null, typedText = text)
   }
 
   fun openSettings() {
@@ -276,9 +316,39 @@ class ParlorViewModel(application: Application) : AndroidViewModel(application) 
     restartSessionAfterModelChange("正在按 ${loadMode.label} 加载模型")
   }
 
+  fun setVadPositiveSpeechThreshold(value: Float) {
+    updateVadConfig { it.copy(positiveSpeechThreshold = value) }
+  }
+
+  fun setVadNegativeSpeechThreshold(value: Float) {
+    updateVadConfig { it.copy(negativeSpeechThreshold = value) }
+  }
+
+  fun setVadMinSpeechMs(value: Long) {
+    updateVadConfig { it.copy(minSpeechMs = value) }
+  }
+
+  fun setVadRedemptionMs(value: Long) {
+    updateVadConfig { it.copy(redemptionMs = value) }
+  }
+
   fun onCameraFrame(bitmap: Bitmap) {
     latestFrame?.recycle()
     latestFrame = bitmap.copy(Bitmap.Config.ARGB_8888, false)
+  }
+
+  private fun updateVadConfig(transform: (VadConfig) -> VadConfig) {
+    val updated = transform(_uiState.value.vadConfig).sanitized()
+    modelSettingsStore.vadConfig = updated
+    _uiState.update { it.copy(vadConfig = updated) }
+    restartRecorderWithCurrentVadConfig()
+  }
+
+  private fun restartRecorderWithCurrentVadConfig() {
+    val existingRecorder = recorder ?: return
+    existingRecorder.stop()
+    recorder = null
+    startRecorder()
   }
 
   private fun refreshModels() {
@@ -296,6 +366,7 @@ class ParlorViewModel(application: Application) : AndroidViewModel(application) 
         selectedModelPath = selectedModelPath,
         modelLoadMode = modelSettingsStore.modelLoadMode,
         downloadUrl = modelSettingsStore.downloadUrl,
+        vadConfig = modelSettingsStore.vadConfig,
       )
     }
   }
@@ -310,7 +381,7 @@ class ParlorViewModel(application: Application) : AndroidViewModel(application) 
     recorder = null
     activeJob?.cancel()
     activeJob = null
-    inputSuppressed = false
+    setInputSuppressed(false)
     engine.close()
     engine = LiteRtAssistantEngine(appContext)
     AppSessionGuard.instance.release(ownerId)
@@ -330,8 +401,10 @@ class ParlorViewModel(application: Application) : AndroidViewModel(application) 
       VoiceActivityRecorder(
           context = appContext,
           scope = viewModelScope,
+          vad = EnergyVad(_uiState.value.vadConfig),
           inputSuppressed = { inputSuppressed },
           onAmplitude = ::updateAmplitude,
+          onVadDebug = ::updateVadDebug,
           onSpeechStarted = {
             if (_uiState.value.phase == ConversationPhase.Listening) {
               _uiState.update { it.copy(statusText = "正在听你说话") }
@@ -357,18 +430,46 @@ class ParlorViewModel(application: Application) : AndroidViewModel(application) 
     }
   }
 
+  private fun updateVadDebug(snapshot: VadDebugSnapshot) {
+    _uiState.update {
+      it.copy(
+        vadState = snapshot.state,
+        vadEvent = snapshot.event,
+        vadTransition =
+          if (snapshot.previousState != snapshot.state) {
+            "${snapshot.previousState.name} -> ${snapshot.state.name}"
+          } else {
+            it.vadTransition
+          },
+        inputSuppressed = snapshot.inputSuppressed,
+      )
+    }
+  }
+
+  private fun setInputSuppressed(suppressed: Boolean) {
+    inputSuppressed = suppressed
+    _uiState.update { it.copy(inputSuppressed = suppressed) }
+  }
+
   private fun handleUtterance(pcm: ByteArray) {
-    if (_uiState.value.phase != ConversationPhase.Listening || pcm.isEmpty()) return
-    inputSuppressed = true
+    submitAssistantRequest(audioPcm = pcm, typedText = null)
+  }
+
+  private fun submitAssistantRequest(audioPcm: ByteArray?, typedText: String?) {
+    val text = typedText?.trim().orEmpty()
+    if (_uiState.value.phase != ConversationPhase.Listening) return
+    if (audioPcm?.isEmpty() == true || (audioPcm == null && text.isBlank())) return
+    setInputSuppressed(true)
     val image =
       if (_uiState.value.cameraEnabled) latestFrame?.copy(Bitmap.Config.ARGB_8888, false) else null
-    val turn = ConversationTurn(imageAttached = image != null)
+    val turn = ConversationTurn(transcript = text, imageAttached = image != null)
     _uiState.update {
       it.copy(
         phase = ConversationPhase.Thinking,
         statusText = "正在理解",
-        currentTranscript = "正在识别...",
+        currentTranscript = text.ifBlank { "正在识别..." },
         currentReply = "",
+        typedMessage = "",
         turns = it.turns + turn,
       )
     }
@@ -390,7 +491,7 @@ class ParlorViewModel(application: Application) : AndroidViewModel(application) 
                   it.copy(phase = ConversationPhase.Speaking, statusText = "回声冷却中")
                 }
                 delay(ECHO_COOLDOWN_MS)
-                inputSuppressed = false
+                setInputSuppressed(false)
                 _uiState.update {
                   it.copy(
                     phase = ConversationPhase.Listening,
@@ -407,7 +508,9 @@ class ParlorViewModel(application: Application) : AndroidViewModel(application) 
       engine
         .respond(
           AssistantRequest(
-            audioWav = WavEncoder.encodeMono16Bit(pcm, VoiceActivityRecorder.SAMPLE_RATE),
+            audioWav =
+              audioPcm?.let { WavEncoder.encodeMono16Bit(it, VoiceActivityRecorder.SAMPLE_RATE) },
+            text = text.ifBlank { null },
             cameraFrame = image,
             deterministicContext = null,
             deterministicContextLookup = { transcript -> tools.lookupRequestContext(transcript) },
@@ -438,7 +541,7 @@ class ParlorViewModel(application: Application) : AndroidViewModel(application) 
 
             is AssistantEvent.Failed -> {
               ttsChannel.close()
-              inputSuppressed = false
+              setInputSuppressed(false)
               _uiState.update {
                 it.copy(phase = ConversationPhase.Disconnected, statusText = event.message)
               }

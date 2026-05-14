@@ -3,6 +3,8 @@ package com.listenai.localparlor.core.modelstore
 import android.content.Context
 import android.content.SharedPreferences
 import com.listenai.localparlor.BuildConfig
+import com.listenai.localparlor.core.audio.VadConfig
+import com.listenai.localparlor.core.audio.sanitized
 import com.listenai.localparlor.core.model.ModelLoadMode
 
 class ModelSettingsStore(context: Context) {
@@ -38,10 +40,47 @@ class ModelSettingsStore(context: Context) {
       prefs.edit().putString(KEY_MODEL_LOAD_MODE, value.name).apply()
     }
 
+  var vadConfig: VadConfig
+    get() {
+      val defaults = VadConfig()
+      return VadConfig(
+          sampleRate = prefs.getInt(KEY_VAD_SAMPLE_RATE, defaults.sampleRate),
+          positiveSpeechThreshold =
+            prefs.getFloat(KEY_VAD_POSITIVE_THRESHOLD, defaults.positiveSpeechThreshold),
+          negativeSpeechThreshold =
+            prefs.getFloat(KEY_VAD_NEGATIVE_THRESHOLD, defaults.negativeSpeechThreshold),
+          minSpeechMs = prefs.getLong(KEY_VAD_MIN_SPEECH_MS, defaults.minSpeechMs),
+          redemptionMs = prefs.getLong(KEY_VAD_REDEMPTION_MS, defaults.redemptionMs),
+          preSpeechPadMs = prefs.getLong(KEY_VAD_PRE_SPEECH_PAD_MS, defaults.preSpeechPadMs),
+          maxSpeechMs = prefs.getLong(KEY_VAD_MAX_SPEECH_MS, defaults.maxSpeechMs),
+        )
+        .sanitized()
+    }
+    set(value) {
+      val sanitized = value.sanitized()
+      prefs
+        .edit()
+        .putInt(KEY_VAD_SAMPLE_RATE, sanitized.sampleRate)
+        .putFloat(KEY_VAD_POSITIVE_THRESHOLD, sanitized.positiveSpeechThreshold)
+        .putFloat(KEY_VAD_NEGATIVE_THRESHOLD, sanitized.negativeSpeechThreshold)
+        .putLong(KEY_VAD_MIN_SPEECH_MS, sanitized.minSpeechMs)
+        .putLong(KEY_VAD_REDEMPTION_MS, sanitized.redemptionMs)
+        .putLong(KEY_VAD_PRE_SPEECH_PAD_MS, sanitized.preSpeechPadMs)
+        .putLong(KEY_VAD_MAX_SPEECH_MS, sanitized.maxSpeechMs)
+        .apply()
+    }
+
   companion object {
     private const val KEY_SELECTED_MODEL_PATH = "selected_model_path"
     private const val KEY_DOWNLOAD_URL = "download_url"
     private const val KEY_ACTIVE_DOWNLOAD_WORK_ID = "active_download_work_id"
     private const val KEY_MODEL_LOAD_MODE = "model_load_mode"
+    private const val KEY_VAD_SAMPLE_RATE = "vad_sample_rate"
+    private const val KEY_VAD_POSITIVE_THRESHOLD = "vad_positive_threshold"
+    private const val KEY_VAD_NEGATIVE_THRESHOLD = "vad_negative_threshold"
+    private const val KEY_VAD_MIN_SPEECH_MS = "vad_min_speech_ms"
+    private const val KEY_VAD_REDEMPTION_MS = "vad_redemption_ms"
+    private const val KEY_VAD_PRE_SPEECH_PAD_MS = "vad_pre_speech_pad_ms"
+    private const val KEY_VAD_MAX_SPEECH_MS = "vad_max_speech_ms"
   }
 }

@@ -10,10 +10,12 @@ Local Parlor 是一个参考 `parlor` 与 Google AI Edge `gallery` 构建的 And
 - 对话式回答：LiteRT-LM 接收音频、可选画面和短提示，回答保持短、自然、口语化。
 - 语音播报回复：回复文本按句切分后交给 Android TTS 队列，尽早开始播放。
 - 状态反馈：界面区分 `Loading` / `Listening` / `Thinking` / `Speaking` / `Disconnected`，并通过状态点、摄像头边框、波形和文字反馈阶段。
+- VAD 调试：主页显示实时音量、阈值、状态转换和输入抑制状态；录音链路输出状态转换日志。
 - 回声抑制：AI 播放和播放后 1200ms 冷却期间抑制 VAD 输入，降低误触发。
 - 确定性查询：内置当前时间/日期和当前天气查询，天气使用 Open-Meteo。
 - 单会话限制：进程内只允许一个活跃语音会话，第二个会话会进入 `Disconnected`。
 - 模型管理：设置页可配置 `.litertlm` 下载源、触发后台下载并查看进度；主页可选择本地模型和加载方式。
+- 输入方式：主页底部支持文本输入，摄像头开启时文本和语音请求都可附带当前画面；摄像头预览位于顶部并支持前后切换。
 
 ## 模型配置
 
@@ -40,6 +42,10 @@ DEFAULT_TTS_VOICE_NAME=your_android_tts_voice \
 - `TTS_REFERENCE_AUDIO` / `TTS_REFERENCE_TEXT`：参考音频和文本配置，保留给本地 TTS 后端使用。
 
 主页加载方式支持 `GPU`、`CPU`、`自动切换`，默认 `GPU`。`自动切换` 会先尝试 GPU，失败后降级到 CPU。
+
+## VAD 配置
+
+设置页提供唤醒阈值、结束阈值、最短语音时长和静音结束时长。配置会保存到本机偏好设置，并在录音器重建后生效。调试时可结合主页 VAD 面板和 Logcat 中的 `VoiceActivityRecorder` 日志观察状态转换。
 
 ## 常用命令
 

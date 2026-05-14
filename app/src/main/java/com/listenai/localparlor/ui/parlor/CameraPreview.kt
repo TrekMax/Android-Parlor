@@ -19,6 +19,7 @@ import java.util.concurrent.Executors
 @Composable
 fun CameraPreview(
   enabled: Boolean,
+  facing: CameraFacing,
   onFrame: (Bitmap) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -26,42 +27,50 @@ fun CameraPreview(
 
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
-  val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
   val previewView = remember {
     PreviewView(context).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
   }
 
   AndroidView(factory = { previewView }, modifier = modifier)
 
-  DisposableEffect(enabled, lifecycleOwner) {
+  DisposableEffect(enabled, lifecycleOwner, facing) {
+    val cameraExecutor = Executors.newSingleThreadExecutor()
     val providerFuture = ProcessCameraProvider.getInstance(context)
+    val cameraSelector =
+      when (facing) {
+        CameraFacing.Back -> CameraSelector.DEFAULT_BACK_CAMERA
+        CameraFacing.Front -> CameraSelector.DEFAULT_FRONT_CAMERA
+      }
     val listener =
       Runnable {
-        val cameraProvider = providerFuture.get()
-        val preview =
-          Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
-        val analysis =
-          ImageAnalysis.Builder()
-            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-            .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
-            .build()
-            .also {
-              it.setAnalyzer(cameraExecutor) { proxy ->
-                runCatching {
-                  val bitmap = proxy.toBitmap()
-                  onFrame(bitmap)
-                  bitmap.recycle()
+        runCatching {
+          val cameraProvider = providerFuture.get()
+          if (!cameraProvider.hasCamera(cameraSelector)) return@runCatching
+          val preview =
+            Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
+          val analysis =
+            ImageAnalysis.Builder()
+              .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+              .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
+              .build()
+              .also {
+                it.setAnalyzer(cameraExecutor) { proxy ->
+                  runCatching {
+                    val bitmap = proxy.toBitmap()
+                    onFrame(bitmap)
+                    bitmap.recycle()
+                  }
+                  proxy.close()
                 }
-                proxy.close()
               }
-            }
-        cameraProvider.unbindAll()
-        cameraProvider.bindToLifecycle(
-          lifecycleOwner,
-          CameraSelector.DEFAULT_BACK_CAMERA,
-          preview,
-          analysis,
-        )
+          cameraProvider.unbindAll()
+          cameraProvider.bindToLifecycle(
+            lifecycleOwner,
+            cameraSelector,
+            preview,
+            analysis,
+          )
+        }
       }
     providerFuture.addListener(listener, ContextCompat.getMainExecutor(context))
 

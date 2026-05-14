@@ -26,6 +26,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Cameraswitch
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -44,7 +46,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -64,13 +68,17 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.listenai.localparlor.core.audio.VadState
 import com.listenai.localparlor.core.model.ModelLoadMode
 import com.listenai.localparlor.core.modelstore.LocalModel
 import com.listenai.localparlor.ui.settings.SettingsScreen
@@ -173,9 +181,19 @@ fun ParlorScreen(
           onDownloadUrlChange = viewModel::setDownloadUrl,
           onDownloadClick = viewModel::downloadModel,
           onSelectModel = viewModel::selectModel,
+          onVadPositiveThresholdChange = viewModel::setVadPositiveSpeechThreshold,
+          onVadNegativeThresholdChange = viewModel::setVadNegativeSpeechThreshold,
+          onVadMinSpeechMsChange = viewModel::setVadMinSpeechMs,
+          onVadRedemptionMsChange = viewModel::setVadRedemptionMs,
           modifier = Modifier.fillMaxWidth().weight(1f),
         )
       } else {
+        CameraStage(
+          state = state,
+          cameraAvailable = hasCameraPermission,
+          onToggleFacing = viewModel::toggleCameraFacing,
+          onFrame = viewModel::onCameraFrame,
+        )
         StatusHeader(state = state)
         ModelSelector(
           state = state,
@@ -183,15 +201,17 @@ fun ParlorScreen(
           onSelectLoadMode = viewModel::selectModelLoadMode,
           onOpenSettings = viewModel::openSettings,
         )
-        CameraStage(
-          state = state,
-          cameraAvailable = hasCameraPermission,
-          onFrame = viewModel::onCameraFrame,
-        )
+        VadDebugPanel(state = state)
         TranscriptPanel(state = state)
         ConversationList(
           turns = state.turns,
           modifier = Modifier.fillMaxWidth().weight(1f),
+        )
+        TextInputBar(
+          text = state.typedMessage,
+          enabled = state.phase == ConversationPhase.Listening,
+          onTextChange = viewModel::setTypedMessage,
+          onSubmit = viewModel::submitTypedMessage,
         )
         if (!hasRecordPermission) {
           Button(
@@ -348,6 +368,7 @@ private fun ModelMenuItem(model: LocalModel) {
 private fun CameraStage(
   state: ParlorUiState,
   cameraAvailable: Boolean,
+  onToggleFacing: () -> Unit,
   onFrame: (android.graphics.Bitmap) -> Unit,
 ) {
   val borderColor = phaseColor(state.phase)
@@ -360,7 +381,12 @@ private fun CameraStage(
         .background(MaterialTheme.colorScheme.surfaceVariant),
   ) {
     if (state.cameraEnabled && cameraAvailable) {
-      CameraPreview(enabled = true, onFrame = onFrame, modifier = Modifier.fillMaxSize())
+      CameraPreview(
+        enabled = true,
+        facing = state.cameraFacing,
+        onFrame = onFrame,
+        modifier = Modifier.fillMaxSize(),
+      )
     } else {
       Column(
         modifier = Modifier.fillMaxSize(),
@@ -380,11 +406,96 @@ private fun CameraStage(
         )
       }
     }
+    if (cameraAvailable) {
+      AssistChip(
+        onClick = onToggleFacing,
+        enabled = state.cameraEnabled,
+        label = { Text(state.cameraFacing.label) },
+        leadingIcon = { Icon(Icons.Rounded.Cameraswitch, contentDescription = null) },
+        modifier = Modifier.align(Alignment.TopEnd).padding(10.dp),
+      )
+    }
     Waveform(
       values = state.waveform,
       color = borderColor,
       modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(54.dp),
     )
+  }
+}
+
+@Composable
+private fun VadDebugPanel(state: ParlorUiState) {
+  val amplitudePercent = (state.amplitude.coerceIn(0f, 1f) * 100).toInt()
+  Surface(
+    modifier = Modifier.fillMaxWidth(),
+    shape = RoundedCornerShape(8.dp),
+    color = MaterialTheme.colorScheme.surfaceContainer,
+  ) {
+    Column(
+      modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        Icon(
+          Icons.Rounded.GraphicEq,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+          "VAD 调试",
+          style = MaterialTheme.typography.titleSmall,
+          fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+          "${state.vadState.label()} · ${state.vadEvent}",
+          modifier = Modifier.weight(1f),
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+          "$amplitudePercent%",
+          style = MaterialTheme.typography.labelLarge,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+      LinearProgressIndicator(
+        progress = { state.amplitude.coerceIn(0f, 1f) },
+        modifier = Modifier.fillMaxWidth(),
+      )
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        Text(
+          "唤醒 ${(state.vadConfig.positiveSpeechThreshold * 100).formatPercent()}%",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+          "结束 ${(state.vadConfig.negativeSpeechThreshold * 100).formatPercent()}%",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+          "转换 ${state.vadTransition}",
+          modifier = Modifier.weight(1f),
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+      Text(
+        if (state.inputSuppressed) "输入抑制：开启" else "输入抑制：关闭",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
   }
 }
 
@@ -411,6 +522,45 @@ private fun TranscriptPanel(state: ParlorUiState) {
             color = MaterialTheme.colorScheme.onSurface,
           )
         }
+      }
+    }
+  }
+}
+
+@Composable
+private fun TextInputBar(
+  text: String,
+  enabled: Boolean,
+  onTextChange: (String) -> Unit,
+  onSubmit: () -> Unit,
+) {
+  Surface(
+    modifier = Modifier.fillMaxWidth(),
+    shape = RoundedCornerShape(8.dp),
+    color = MaterialTheme.colorScheme.surfaceContainer,
+  ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      OutlinedTextField(
+        value = text,
+        onValueChange = onTextChange,
+        modifier = Modifier.weight(1f),
+        enabled = enabled,
+        singleLine = true,
+        placeholder = { Text("输入文字对话") },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+        keyboardActions =
+          KeyboardActions(
+            onSend = {
+              if (enabled && text.isNotBlank()) onSubmit()
+            }
+          ),
+      )
+      IconButton(enabled = enabled && text.isNotBlank(), onClick = onSubmit) {
+        Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send")
       }
     }
   }
@@ -493,6 +643,15 @@ private fun phaseIcon(phase: ConversationPhase) =
     ConversationPhase.Speaking -> Icons.Rounded.RecordVoiceOver
     ConversationPhase.Disconnected -> Icons.Rounded.CloudOff
   }
+
+private fun VadState.label(): String =
+  when (this) {
+    VadState.Idle -> "Idle"
+    VadState.PossibleSpeech -> "Possible"
+    VadState.Speech -> "Speech"
+  }
+
+private fun Float.formatPercent(): String = "%.1f".format(this)
 
 private fun formatBytes(bytes: Long): String {
   if (bytes < 1024L) return "$bytes B"

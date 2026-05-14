@@ -4,7 +4,8 @@ import android.graphics.Bitmap
 import kotlinx.coroutines.flow.Flow
 
 data class AssistantRequest(
-  val audioWav: ByteArray,
+  val audioWav: ByteArray? = null,
+  val text: String? = null,
   val cameraFrame: Bitmap?,
   val deterministicContext: String?,
   val deterministicContextLookup: suspend (String) -> String? = { null },

@@ -42,6 +42,29 @@ class EnergyVadTest {
   }
 
   @Test
+  fun sanitizedConfig_keepsThresholdsAndDurationsInSupportedRange() {
+    val config =
+      VadConfig(
+          sampleRate = 1_000,
+          positiveSpeechThreshold = 0.40f,
+          negativeSpeechThreshold = 0.38f,
+          minSpeechMs = 10,
+          redemptionMs = 50,
+          preSpeechPadMs = -20,
+          maxSpeechMs = 800,
+        )
+        .sanitized()
+
+    assertEquals(8_000, config.sampleRate)
+    assertEquals(0.30f, config.positiveSpeechThreshold, 0.0001f)
+    assertEquals(0.285f, config.negativeSpeechThreshold, 0.0001f)
+    assertEquals(40L, config.minSpeechMs)
+    assertEquals(100L, config.redemptionMs)
+    assertEquals(0L, config.preSpeechPadMs)
+    assertEquals(1_000L, config.maxSpeechMs)
+  }
+
+  @Test
   fun defaultConfig_detectsModerateMicSpeech() {
     val vad = EnergyVad()
     val events = mutableListOf<VadEvent>()

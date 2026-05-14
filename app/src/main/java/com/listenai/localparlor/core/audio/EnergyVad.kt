@@ -15,11 +15,35 @@ data class VadConfig(
   val maxSpeechMs: Long = 20_000,
 )
 
+fun VadConfig.sanitized(): VadConfig {
+  val positiveThreshold = positiveSpeechThreshold.coerceIn(0.005f, 0.30f)
+  val negativeThreshold = negativeSpeechThreshold.coerceIn(0.001f, positiveThreshold * 0.95f)
+  return copy(
+    sampleRate = sampleRate.coerceIn(8_000, 48_000),
+    positiveSpeechThreshold = positiveThreshold,
+    negativeSpeechThreshold = negativeThreshold,
+    minSpeechMs = minSpeechMs.coerceIn(40L, 2_000L),
+    redemptionMs = redemptionMs.coerceIn(100L, 4_000L),
+    preSpeechPadMs = preSpeechPadMs.coerceIn(0L, 1_000L),
+    maxSpeechMs = maxSpeechMs.coerceIn(1_000L, 60_000L),
+  )
+}
+
 enum class VadState {
   Idle,
   PossibleSpeech,
   Speech,
 }
+
+data class VadDebugSnapshot(
+  val amplitude: Float,
+  val positiveSpeechThreshold: Float,
+  val negativeSpeechThreshold: Float,
+  val previousState: VadState,
+  val state: VadState,
+  val event: String,
+  val inputSuppressed: Boolean,
+)
 
 sealed interface VadEvent {
   data object None : VadEvent
@@ -31,7 +55,7 @@ sealed interface VadEvent {
   data class SpeechEnded(val pcm: ByteArray) : VadEvent
 }
 
-class EnergyVad(private val config: VadConfig = VadConfig()) {
+class EnergyVad(val config: VadConfig = VadConfig()) {
   private val frameMs = 20L
   private val preSpeechFrames = ceil(config.preSpeechPadMs / frameMs.toDouble()).toInt()
   private val preSpeechBuffer = ArrayDeque<ByteArray>()

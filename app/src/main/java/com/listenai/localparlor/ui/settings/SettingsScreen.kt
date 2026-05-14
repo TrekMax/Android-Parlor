@@ -20,6 +20,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -29,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.listenai.localparlor.core.audio.VadConfig
 import com.listenai.localparlor.core.modelstore.LocalModel
 import com.listenai.localparlor.core.modelstore.ModelDownloadState
 import com.listenai.localparlor.ui.parlor.ParlorUiState
@@ -39,6 +41,10 @@ fun SettingsScreen(
   onDownloadUrlChange: (String) -> Unit,
   onDownloadClick: () -> Unit,
   onSelectModel: (String) -> Unit,
+  onVadPositiveThresholdChange: (Float) -> Unit,
+  onVadNegativeThresholdChange: (Float) -> Unit,
+  onVadMinSpeechMsChange: (Long) -> Unit,
+  onVadRedemptionMsChange: (Long) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   LazyColumn(
@@ -51,6 +57,15 @@ fun SettingsScreen(
         downloadState = state.downloadState,
         onDownloadUrlChange = onDownloadUrlChange,
         onDownloadClick = onDownloadClick,
+      )
+    }
+    item {
+      VadConfigSection(
+        config = state.vadConfig,
+        onPositiveThresholdChange = onVadPositiveThresholdChange,
+        onNegativeThresholdChange = onVadNegativeThresholdChange,
+        onMinSpeechMsChange = onVadMinSpeechMsChange,
+        onRedemptionMsChange = onVadRedemptionMsChange,
       )
     }
     item {
@@ -195,6 +210,106 @@ private fun DownloadProgress(downloadState: ModelDownloadState) {
 }
 
 @Composable
+private fun VadConfigSection(
+  config: VadConfig,
+  onPositiveThresholdChange: (Float) -> Unit,
+  onNegativeThresholdChange: (Float) -> Unit,
+  onMinSpeechMsChange: (Long) -> Unit,
+  onRedemptionMsChange: (Long) -> Unit,
+) {
+  Surface(
+    modifier = Modifier.fillMaxWidth(),
+    shape = RoundedCornerShape(8.dp),
+    color = MaterialTheme.colorScheme.surfaceContainer,
+  ) {
+    Column(
+      modifier = Modifier.padding(14.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Text(
+        "VAD 配置",
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.SemiBold,
+      )
+      FloatSliderRow(
+        label = "唤醒阈值",
+        value = config.positiveSpeechThreshold,
+        valueText = "${(config.positiveSpeechThreshold * 100).formatOneDecimal()}%",
+        valueRange = 0.005f..0.18f,
+        onValueChange = onPositiveThresholdChange,
+      )
+      FloatSliderRow(
+        label = "结束阈值",
+        value = config.negativeSpeechThreshold,
+        valueText = "${(config.negativeSpeechThreshold * 100).formatOneDecimal()}%",
+        valueRange = 0.001f..0.12f,
+        onValueChange = onNegativeThresholdChange,
+      )
+      LongSliderRow(
+        label = "最短语音",
+        value = config.minSpeechMs,
+        valueText = "${config.minSpeechMs} ms",
+        valueRange = 40f..1_000f,
+        onValueChange = onMinSpeechMsChange,
+      )
+      LongSliderRow(
+        label = "静音结束",
+        value = config.redemptionMs,
+        valueText = "${config.redemptionMs} ms",
+        valueRange = 100f..2_000f,
+        onValueChange = onRedemptionMsChange,
+      )
+    }
+  }
+}
+
+@Composable
+private fun FloatSliderRow(
+  label: String,
+  value: Float,
+  valueText: String,
+  valueRange: ClosedFloatingPointRange<Float>,
+  onValueChange: (Float) -> Unit,
+) {
+  Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(label, style = MaterialTheme.typography.bodyMedium)
+      Text(
+        valueText,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
+    Slider(
+      value = value.coerceIn(valueRange.start, valueRange.endInclusive),
+      valueRange = valueRange,
+      onValueChange = onValueChange,
+    )
+  }
+}
+
+@Composable
+private fun LongSliderRow(
+  label: String,
+  value: Long,
+  valueText: String,
+  valueRange: ClosedFloatingPointRange<Float>,
+  onValueChange: (Long) -> Unit,
+) {
+  FloatSliderRow(
+    label = label,
+    value = value.toFloat(),
+    valueText = valueText,
+    valueRange = valueRange,
+    onValueChange = { onValueChange(it.toLong()) },
+  )
+}
+
+@Composable
 private fun ModelRow(
   model: LocalModel,
   selected: Boolean,
@@ -252,3 +367,5 @@ private fun formatBytes(bytes: Long): String {
   }
   return "%.1f %s".format(value, units[index])
 }
+
+private fun Float.formatOneDecimal(): String = "%.1f".format(this)

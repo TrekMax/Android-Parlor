@@ -115,25 +115,37 @@ class LiteRtAssistantEngine(
         )
       }
 
-    val transcribeOutput =
-      send(
-        Contents.of(
-          listOf(
-            Content.AudioBytes(request.audioWav),
-            Content.Text("请准确转写这段语音中的用户原话，只输出 <transcript>原话</transcript>。"),
-          )
-        )
-      )
+    val typedText = request.text?.trim().orEmpty()
+    val audioWav = request.audioWav
+    if (typedText.isBlank() && audioWav == null) {
+      trySend(AssistantEvent.Failed("缺少输入内容"))
+      output.close()
+      return@callbackFlow
+    }
+
     val transcript =
-      ModelOutputParser.extractTaggedValue(transcribeOutput, "transcript")
-        .ifBlank { transcribeOutput.trim() }
+      if (typedText.isNotBlank()) {
+        typedText
+      } else {
+        val transcribeOutput =
+          send(
+            Contents.of(
+              listOf(
+                Content.AudioBytes(audioWav!!),
+                Content.Text("请准确转写这段语音中的用户原话，只输出 <transcript>原话</transcript>。"),
+              )
+            )
+          )
+        ModelOutputParser.extractTaggedValue(transcribeOutput, "transcript")
+          .ifBlank { transcribeOutput.trim() }
+      }
     trySend(AssistantEvent.Transcript(transcript))
     val deterministicContext =
       request.deterministicContext ?: request.deterministicContextLookup(transcript)
 
     val answerContents = mutableListOf<Content>()
     request.cameraFrame?.let { answerContents += Content.ImageBytes(it.toPngBytes()) }
-    answerContents += Content.AudioBytes(request.audioWav)
+    audioWav?.let { answerContents += Content.AudioBytes(it) }
     answerContents +=
       Content.Text(
         """
