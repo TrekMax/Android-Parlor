@@ -75,7 +75,7 @@ class ParlorViewModel(application: Application) : AndroidViewModel(application) 
         add(appModelsDir)
       }
     )
-  private val downloader = ModelDownloadRepository(appModelsDir)
+  private val downloader = ModelDownloadRepository(appContext, appModelsDir)
   private var engine: AssistantEngine = LiteRtAssistantEngine(appContext)
   private val tools = AssistantTools()
   private val tts = AndroidStreamingTtsPlayer(appContext)
@@ -84,13 +84,16 @@ class ParlorViewModel(application: Application) : AndroidViewModel(application) 
 
   private var recorder: VoiceActivityRecorder? = null
   private var activeJob: Job? = null
-  private var downloadJob: Job? = null
+  private var downloadObservationJob: Job? = null
   @Volatile private var inputSuppressed = false
   @Volatile private var latestFrame: Bitmap? = null
 
   init {
     _uiState.update { it.copy(downloadUrl = modelSettingsStore.downloadUrl) }
     refreshModels()
+    modelSettingsStore.activeDownloadWorkId
+      ?.let { id -> runCatching { UUID.fromString(id) }.getOrNull() }
+      ?.let(::observeDownloadWork)
   }
 
   fun start() {
@@ -162,37 +165,70 @@ class ParlorViewModel(application: Application) : AndroidViewModel(application) 
   }
 
   fun downloadModel() {
-    if (downloadJob?.isActive == true) return
     val url = _uiState.value.downloadUrl.trim()
     modelSettingsStore.downloadUrl = url
-    downloadJob =
-      viewModelScope.launch {
-        downloader.download(url).collect { state ->
-          when (state) {
-            ModelDownloadState.Idle -> _uiState.update { it.copy(downloadState = state) }
-            is ModelDownloadState.Running ->
-              _uiState.update {
-                it.copy(downloadState = state, statusText = "正在下载模型 ${state.fileName}")
-              }
-            is ModelDownloadState.Completed -> {
-              modelSettingsStore.selectedModelPath = state.model.path
-              refreshModels()
-              _uiState.update {
-                it.copy(
-                  downloadState = state,
-                  selectedModelPath = state.model.path,
-                  statusText = "模型下载完成：${state.model.name}",
-                )
-              }
-              restartSessionAfterModelChange("正在加载新模型")
-            }
-            is ModelDownloadState.Failed ->
-              _uiState.update {
-                it.copy(downloadState = state, statusText = state.message)
-              }
+    downloadObservationJob?.cancel()
+    val fileName = ModelCatalog.targetFileNameFromUrl(url).orEmpty()
+    val workId =
+      runCatching { downloader.enqueue(url) }
+        .getOrElse { throwable ->
+          _uiState.update {
+            it.copy(
+              downloadState = ModelDownloadState.Failed(throwable.message ?: "模型下载失败"),
+              statusText = throwable.message ?: "模型下载失败",
+            )
           }
+          return
+        }
+    modelSettingsStore.activeDownloadWorkId = workId.toString()
+    _uiState.update {
+      it.copy(
+        downloadState = ModelDownloadState.Queued(url = url, fileName = fileName),
+        statusText = "模型下载已进入后台任务",
+      )
+    }
+    observeDownloadWork(workId)
+  }
+
+  private fun observeDownloadWork(workId: UUID) {
+    downloadObservationJob?.cancel()
+    downloadObservationJob =
+      viewModelScope.launch {
+        downloader.observe(workId).collect { state ->
+          handleDownloadState(state)
         }
       }
+  }
+
+  private fun handleDownloadState(state: ModelDownloadState) {
+    when (state) {
+      ModelDownloadState.Idle -> _uiState.update { it.copy(downloadState = state) }
+      is ModelDownloadState.Queued ->
+        _uiState.update {
+          it.copy(downloadState = state, statusText = "等待网络后继续下载模型")
+        }
+      is ModelDownloadState.Running ->
+        _uiState.update {
+          it.copy(downloadState = state, statusText = "正在后台下载模型 ${state.fileName}")
+        }
+      is ModelDownloadState.Completed -> {
+        modelSettingsStore.activeDownloadWorkId = null
+        modelSettingsStore.selectedModelPath = state.model.path
+        refreshModels()
+        _uiState.update {
+          it.copy(
+            downloadState = state,
+            selectedModelPath = state.model.path,
+            statusText = "模型下载完成：${state.model.name}",
+          )
+        }
+        restartSessionAfterModelChange("正在加载新模型")
+      }
+      is ModelDownloadState.Failed -> {
+        modelSettingsStore.activeDownloadWorkId = null
+        _uiState.update { it.copy(downloadState = state, statusText = state.message) }
+      }
+    }
   }
 
   fun selectModel(path: String) {

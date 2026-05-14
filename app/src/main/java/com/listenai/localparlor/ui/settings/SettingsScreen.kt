@@ -93,7 +93,8 @@ private fun DownloadSection(
   onDownloadUrlChange: (String) -> Unit,
   onDownloadClick: () -> Unit,
 ) {
-  val isDownloading = downloadState is ModelDownloadState.Running
+  val isDownloading =
+    downloadState is ModelDownloadState.Queued || downloadState is ModelDownloadState.Running
   Surface(
     modifier = Modifier.fillMaxWidth(),
     shape = RoundedCornerShape(8.dp),
@@ -123,7 +124,7 @@ private fun DownloadSection(
       ) {
         Icon(Icons.Rounded.CloudDownload, contentDescription = null)
         Spacer(Modifier.size(8.dp))
-        Text(if (isDownloading) "下载中" else "下载模型")
+        Text(if (isDownloading) "下载任务已提交" else "下载模型")
       }
       DownloadProgress(downloadState)
     }
@@ -136,6 +137,14 @@ private fun DownloadProgress(downloadState: ModelDownloadState) {
     ModelDownloadState.Idle -> {
       Text(
         "等待下载",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
+    is ModelDownloadState.Queued -> {
+      LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+      Text(
+        "等待网络后继续下载",
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )

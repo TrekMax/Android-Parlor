@@ -22,8 +22,15 @@ class ModelSettingsStore(context: Context) {
       prefs.edit().putString(KEY_DOWNLOAD_URL, value.trim()).apply()
     }
 
+  var activeDownloadWorkId: String?
+    get() = prefs.getString(KEY_ACTIVE_DOWNLOAD_WORK_ID, null)?.takeIf { it.isNotBlank() }
+    set(value) {
+      prefs.edit().putString(KEY_ACTIVE_DOWNLOAD_WORK_ID, value.orEmpty()).apply()
+    }
+
   companion object {
     private const val KEY_SELECTED_MODEL_PATH = "selected_model_path"
     private const val KEY_DOWNLOAD_URL = "download_url"
+    private const val KEY_ACTIVE_DOWNLOAD_WORK_ID = "active_download_work_id"
   }
 }

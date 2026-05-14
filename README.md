@@ -13,11 +13,11 @@ Local Parlor 是一个参考 `parlor` 与 Google AI Edge `gallery` 构建的 And
 - 回声抑制：AI 播放和播放后 1200ms 冷却期间抑制 VAD 输入，降低误触发。
 - 确定性查询：内置当前时间/日期和当前天气查询，天气使用 Open-Meteo。
 - 单会话限制：进程内只允许一个活跃语音会话，第二个会话会进入 `Disconnected`。
-- 模型管理：设置页可配置 `.litertlm` 下载源、触发下载并查看进度；主页可选择本地模型。
+- 模型管理：设置页可配置 `.litertlm` 下载源、触发后台下载并查看进度；主页可选择本地模型。
 
 ## 模型配置
 
-默认会在 App 外部私有目录的 `models/` 下查找 `.litertlm` 文件。首次启动如果没有可用模型，主页会提示进入设置页下载或放入本地模型。设置页默认下载源为：
+默认会在 App 外部私有目录的 `models/` 下查找 `.litertlm` 文件。首次启动如果没有可用模型，主页会提示进入设置页下载或放入本地模型。设置页下载由 WorkManager 后台任务执行，下载中断后会保留 `.part` 文件；下载源支持 HTTP Range 时可断点续传。设置页默认下载源为：
 
 ```text
 https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm
