@@ -11,6 +11,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -50,6 +51,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -185,16 +187,16 @@ fun ParlorScreen(
       }
     },
   ) { contentPadding ->
-    Column(
-      modifier =
-        Modifier.fillMaxSize()
-          .background(MaterialTheme.colorScheme.background)
-          .padding(contentPadding)
-          .safeDrawingPadding()
-          .padding(horizontal = 16.dp, vertical = 12.dp),
-      verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-      if (state.showSettings) {
+    if (state.showSettings) {
+      Column(
+        modifier =
+          Modifier.fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(contentPadding)
+            .safeDrawingPadding()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+      ) {
         SettingsScreen(
           state = state,
           onDownloadUrlChange = viewModel::setDownloadUrl,
@@ -206,38 +208,52 @@ fun ParlorScreen(
           onVadRedemptionMsChange = viewModel::setVadRedemptionMs,
           modifier = Modifier.fillMaxWidth().weight(1f),
         )
-      } else {
-        CameraStage(
-          state = state,
-          cameraAvailable = hasCameraPermission,
-          onToggleFacing = viewModel::toggleCameraFacing,
-          onFrame = viewModel::onCameraFrame,
-        )
-        StatusHeader(state = state)
-        ModelSelector(
-          state = state,
-          onSelectModel = viewModel::selectModel,
-          onSelectLoadMode = viewModel::selectModelLoadMode,
-          onOpenSettings = viewModel::openSettings,
-        )
-        VadDebugPanel(state = state)
-        TranscriptPanel(state = state)
-        ConversationList(
-          turns = state.turns,
-          modifier = Modifier.fillMaxWidth().weight(1f),
-        )
+      }
+    } else {
+      LazyColumn(
+        modifier =
+          Modifier.fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(contentPadding)
+            .safeDrawingPadding(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+      ) {
+        item {
+          CameraStage(
+            state = state,
+            cameraAvailable = hasCameraPermission,
+            onToggleFacing = viewModel::toggleCameraFacing,
+            onFrame = viewModel::onCameraFrame,
+          )
+        }
+        item { StatusHeader(state = state) }
+        item {
+          ModelAndVadPanel(
+            state = state,
+            onSelectModel = viewModel::selectModel,
+            onSelectLoadMode = viewModel::selectModelLoadMode,
+            onOpenSettings = viewModel::openSettings,
+          )
+        }
+        item { TranscriptPanel(state = state) }
+        items(state.turns.asReversed(), key = { it.id }) { turn ->
+          ConversationTurnCard(turn = turn)
+        }
         if (!hasRecordPermission) {
-          Button(
-            onClick = {
-              permissionLauncher.launch(
-                arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
-              )
-            },
-            modifier = Modifier.fillMaxWidth(),
-          ) {
-            Icon(Icons.Rounded.Mic, contentDescription = null)
-            Spacer(Modifier.size(8.dp))
-            Text("启用语音会话")
+          item {
+            Button(
+              onClick = {
+                permissionLauncher.launch(
+                  arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+                )
+              },
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Icon(Icons.Rounded.Mic, contentDescription = null)
+              Spacer(Modifier.size(8.dp))
+              Text("启用语音会话")
+            }
           }
         }
       }
@@ -282,6 +298,34 @@ private fun StatusHeader(state: ParlorUiState) {
 }
 
 @Composable
+private fun ModelAndVadPanel(
+  state: ParlorUiState,
+  onSelectModel: (String) -> Unit,
+  onSelectLoadMode: (ModelLoadMode) -> Unit,
+  onOpenSettings: () -> Unit,
+) {
+  Surface(
+    modifier = Modifier.fillMaxWidth(),
+    shape = RoundedCornerShape(8.dp),
+    color = MaterialTheme.colorScheme.surfaceContainer,
+  ) {
+    Column(Modifier.fillMaxWidth()) {
+      ModelSelector(
+        state = state,
+        onSelectModel = onSelectModel,
+        onSelectLoadMode = onSelectLoadMode,
+        onOpenSettings = onOpenSettings,
+      )
+      HorizontalDivider(
+        modifier = Modifier.padding(horizontal = 14.dp),
+        color = MaterialTheme.colorScheme.outlineVariant,
+      )
+      VadDebugPanel(state = state)
+    }
+  }
+}
+
+@Composable
 private fun ModelSelector(
   state: ParlorUiState,
   onSelectModel: (String) -> Unit,
@@ -290,76 +334,70 @@ private fun ModelSelector(
 ) {
   var expanded by remember { mutableStateOf(false) }
   val selectedModel = state.models.firstOrNull { it.path == state.selectedModelPath }
-  Surface(
-    modifier = Modifier.fillMaxWidth(),
-    shape = RoundedCornerShape(8.dp),
-    color = MaterialTheme.colorScheme.surfaceContainer,
+  Column(
+    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+    verticalArrangement = Arrangement.spacedBy(10.dp),
   ) {
-    Column(
-      modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-      verticalArrangement = Arrangement.spacedBy(10.dp),
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-      ) {
-        Icon(
-          Icons.Rounded.Psychology,
-          contentDescription = null,
-          tint = MaterialTheme.colorScheme.primary,
+      Icon(
+        Icons.Rounded.Psychology,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.primary,
+      )
+      Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+          "当前模型",
+          style = MaterialTheme.typography.labelLarge,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-          Text(
-            "当前模型",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-          Text(
-            selectedModel?.name ?: "未选择模型",
-            style = MaterialTheme.typography.bodyLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
+        Text(
+          selectedModel?.name ?: "未选择模型",
+          style = MaterialTheme.typography.bodyLarge,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+      Box {
+        TextButton(enabled = state.models.isNotEmpty(), onClick = { expanded = true }) {
+          Text("选择")
+          Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null)
         }
-        Box {
-          TextButton(enabled = state.models.isNotEmpty(), onClick = { expanded = true }) {
-            Text("选择")
-            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null)
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+          state.models.forEach { model ->
+            DropdownMenuItem(
+              text = { ModelMenuItem(model = model) },
+              leadingIcon = {
+                if (model.path == state.selectedModelPath) {
+                  Icon(Icons.Rounded.CheckCircle, contentDescription = null)
+                }
+              },
+              onClick = {
+                expanded = false
+                onSelectModel(model.path)
+              },
+            )
           }
-          DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            state.models.forEach { model ->
-              DropdownMenuItem(
-                text = { ModelMenuItem(model = model) },
-                leadingIcon = {
-                  if (model.path == state.selectedModelPath) {
-                    Icon(Icons.Rounded.CheckCircle, contentDescription = null)
-                  }
-                },
-                onClick = {
-                  expanded = false
-                  onSelectModel(model.path)
-                },
-              )
-            }
-          }
-        }
-        IconButton(onClick = onOpenSettings) {
-          Icon(Icons.Rounded.Settings, contentDescription = "Settings")
         }
       }
-      Text(
-        "加载方式",
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ModelLoadMode.entries.forEach { mode ->
-          FilterChip(
-            selected = state.modelLoadMode == mode,
-            onClick = { onSelectLoadMode(mode) },
-            label = { Text(mode.label) },
-          )
-        }
+      IconButton(onClick = onOpenSettings) {
+        Icon(Icons.Rounded.Settings, contentDescription = "Settings")
+      }
+    }
+    Text(
+      "加载方式",
+      style = MaterialTheme.typography.labelLarge,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      ModelLoadMode.entries.forEach { mode ->
+        FilterChip(
+          selected = state.modelLoadMode == mode,
+          onClick = { onSelectLoadMode(mode) },
+          label = { Text(mode.label) },
+        )
       }
     }
   }
@@ -439,76 +477,70 @@ private fun CameraStage(
 @Composable
 private fun VadDebugPanel(state: ParlorUiState) {
   val amplitudePercent = (state.amplitude.coerceIn(0f, 1f) * 100).toInt()
-  Surface(
-    modifier = Modifier.fillMaxWidth(),
-    shape = RoundedCornerShape(8.dp),
-    color = MaterialTheme.colorScheme.surfaceContainer,
+  Column(
+    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
-    Column(
-      modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
-        Icon(
-          Icons.Rounded.GraphicEq,
-          contentDescription = null,
-          tint = MaterialTheme.colorScheme.primary,
-        )
-        Text(
-          "VAD 调试",
-          style = MaterialTheme.typography.titleSmall,
-          fontWeight = FontWeight.SemiBold,
-        )
-        Text(
-          "${state.vadState.label()} · ${state.vadEvent}",
-          modifier = Modifier.weight(1f),
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-          "$amplitudePercent%",
-          style = MaterialTheme.typography.labelLarge,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
-      LinearProgressIndicator(
-        progress = { state.amplitude.coerceIn(0f, 1f) },
-        modifier = Modifier.fillMaxWidth(),
+      Icon(
+        Icons.Rounded.GraphicEq,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.primary,
       )
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-      ) {
-        Text(
-          "唤醒 ${(state.vadConfig.positiveSpeechThreshold * 100).formatPercent()}%",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-          "结束 ${(state.vadConfig.negativeSpeechThreshold * 100).formatPercent()}%",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-          "转换 ${state.vadTransition}",
-          modifier = Modifier.weight(1f),
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-      }
       Text(
-        if (state.inputSuppressed) "输入抑制：开启" else "输入抑制：关闭",
+        "VAD 调试",
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.SemiBold,
+      )
+      Text(
+        "${state.vadState.label()} · ${state.vadEvent}",
+        modifier = Modifier.weight(1f),
         style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+      Text(
+        "$amplitudePercent%",
+        style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
     }
+    LinearProgressIndicator(
+      progress = { state.amplitude.coerceIn(0f, 1f) },
+      modifier = Modifier.fillMaxWidth(),
+    )
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Text(
+        "唤醒 ${(state.vadConfig.positiveSpeechThreshold * 100).formatPercent()}%",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      Text(
+        "结束 ${(state.vadConfig.negativeSpeechThreshold * 100).formatPercent()}%",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      Text(
+        "转换 ${state.vadTransition}",
+        modifier = Modifier.weight(1f),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+    }
+    Text(
+      if (state.inputSuppressed) "输入抑制：开启" else "输入抑制：关闭",
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
   }
 }
 
@@ -609,37 +641,29 @@ private fun TextInputBar(
 }
 
 @Composable
-private fun ConversationList(turns: List<ConversationTurn>, modifier: Modifier = Modifier) {
-  LazyColumn(
-    modifier = modifier,
-    verticalArrangement = Arrangement.spacedBy(10.dp),
-    reverseLayout = true,
+private fun ConversationTurnCard(turn: ConversationTurn) {
+  Surface(
+    modifier = Modifier.fillMaxWidth(),
+    shape = RoundedCornerShape(8.dp),
+    color = MaterialTheme.colorScheme.surface,
   ) {
-    items(turns.asReversed(), key = { it.id }) { turn ->
-      Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.surface,
-      ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          if (turn.transcript.isNotBlank()) {
-            Text(
-              "你：${turn.transcript}",
-              style = MaterialTheme.typography.bodyMedium,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-          }
-          if (turn.reply.isNotBlank()) {
-            Text(turn.reply, style = MaterialTheme.typography.bodyLarge)
-          }
-          if (turn.imageAttached) {
-            Text(
-              "已附当前画面",
-              style = MaterialTheme.typography.labelMedium,
-              color = MaterialTheme.colorScheme.tertiary,
-            )
-          }
-        }
+    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      if (turn.transcript.isNotBlank()) {
+        Text(
+          "你：${turn.transcript}",
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+      if (turn.reply.isNotBlank()) {
+        Text(turn.reply, style = MaterialTheme.typography.bodyLarge)
+      }
+      if (turn.imageAttached) {
+        Text(
+          "已附当前画面",
+          style = MaterialTheme.typography.labelMedium,
+          color = MaterialTheme.colorScheme.tertiary,
+        )
       }
     }
   }
