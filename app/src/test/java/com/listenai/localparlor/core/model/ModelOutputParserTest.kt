@@ -31,4 +31,9 @@ class ModelOutputParserTest {
   fun cleanReply_unwrapsStreamingReplyBeforeCloseTag() {
     assertEquals("你好", ModelOutputParser.cleanReply("<reply>你好"))
   }
+
+  @Test
+  fun cleanReply_removesTrailingPartialReplyTag() {
+    assertEquals("你好", ModelOutputParser.cleanReply("你好 <reply"))
+  }
 }

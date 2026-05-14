@@ -15,6 +15,7 @@ object ModelOutputParser {
     return withoutReasoning
       .replace(Regex("""^\s*<reply>\s*"""), "")
       .replace(Regex("""\s*</reply>\s*$"""), "")
+      .replace(Regex("""\s*</?reply\s*$"""), "")
       .trim()
   }
 }
