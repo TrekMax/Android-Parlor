@@ -1,0 +1,163 @@
+package com.listenai.localparlor.core.model
+
+import android.content.Context
+import android.graphics.Bitmap
+import com.google.ai.edge.litertlm.Backend
+import com.google.ai.edge.litertlm.Content
+import com.google.ai.edge.litertlm.Contents
+import com.google.ai.edge.litertlm.Conversation
+import com.google.ai.edge.litertlm.ConversationConfig
+import com.google.ai.edge.litertlm.Engine
+import com.google.ai.edge.litertlm.EngineConfig
+import com.google.ai.edge.litertlm.ExperimentalApi
+import com.google.ai.edge.litertlm.Message
+import com.google.ai.edge.litertlm.MessageCallback
+import java.io.ByteArrayOutputStream
+import kotlin.coroutines.resume
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
+
+@OptIn(ExperimentalApi::class)
+class LiteRtAssistantEngine(
+  private val context: Context,
+  private val modelResolver: ModelResolver = ModelResolver(context),
+) : AssistantEngine {
+  private var engine: Engine? = null
+  private var conversation: Conversation? = null
+
+  override suspend fun warmUp(): String? {
+    return runCatching {
+        val model = modelResolver.resolve()
+        val engineConfig =
+          EngineConfig(
+            modelPath = model.absolutePath,
+            backend = Backend.CPU(),
+            audioBackend = Backend.CPU(),
+            visionBackend = Backend.GPU(),
+            maxNumTokens = 1024,
+            cacheDir = context.cacheDir.absolutePath,
+          )
+        val newEngine = Engine(engineConfig)
+        newEngine.initialize()
+        val systemInstruction =
+          Contents.of(
+            """
+            你是一个本地运行的中文语音助手。回答要短、自然、口语化。
+            当用户问题需要画面时才结合画面；画面不相关时不要强行描述。
+            如果系统提供确定性上下文，优先使用该上下文回答时间、日期或天气。
+            """.trimIndent()
+          )
+        engine = newEngine
+        conversation =
+          newEngine.createConversation(ConversationConfig(systemInstruction = systemInstruction))
+      }
+      .exceptionOrNull()
+      ?.let { it.message ?: "模型初始化失败" }
+  }
+
+  override fun respond(request: AssistantRequest): Flow<AssistantEvent> = callbackFlow {
+    val activeConversation = conversation
+    if (activeConversation == null) {
+      trySend(AssistantEvent.Failed("本地模型尚未初始化"))
+      close()
+      return@callbackFlow
+    }
+
+    suspend fun send(contents: Contents): String =
+      suspendCancellableCoroutine { continuation ->
+        val buffer = StringBuilder()
+        activeConversation.sendMessageAsync(
+          contents,
+          object : MessageCallback {
+            override fun onMessage(message: Message) {
+              buffer.clear()
+              buffer.append(message.toString())
+            }
+
+            override fun onDone() {
+              if (continuation.isActive) continuation.resume(buffer.toString())
+            }
+
+            override fun onError(throwable: Throwable) {
+              if (continuation.isActive) continuation.resume("")
+            }
+          },
+        )
+      }
+
+    val transcribeOutput =
+      send(
+        Contents.of(
+          listOf(
+            Content.AudioBytes(request.audioWav),
+            Content.Text("请准确转写这段语音中的用户原话，只输出 <transcript>原话</transcript>。"),
+          )
+        )
+      )
+    val transcript =
+      ModelOutputParser.extractTaggedValue(transcribeOutput, "transcript")
+        .ifBlank { transcribeOutput.trim() }
+    trySend(AssistantEvent.Transcript(transcript))
+    val deterministicContext =
+      request.deterministicContext ?: request.deterministicContextLookup(transcript)
+
+    val answerContents = mutableListOf<Content>()
+    request.cameraFrame?.let { answerContents += Content.ImageBytes(it.toPngBytes()) }
+    answerContents += Content.AudioBytes(request.audioWav)
+    answerContents +=
+      Content.Text(
+        """
+        用户原话：$transcript
+        ${deterministicContext?.let { "确定性上下文：$it" } ?: ""}
+
+        请直接回答用户。回答要求短、自然、口语化。
+        如果画面与问题相关，可以结合画面；如果不相关，不要强行提画面。
+        只输出 <reply>回答</reply>。
+        """.trimIndent()
+      )
+
+    var emitted = ""
+    activeConversation.sendMessageAsync(
+      Contents.of(answerContents),
+      object : MessageCallback {
+        override fun onMessage(message: Message) {
+          val cleaned =
+            ModelOutputParser.extractTaggedValue(message.toString(), "reply")
+              .ifBlank { ModelOutputParser.cleanReply(message.toString()) }
+          if (cleaned.length > emitted.length) {
+            val delta = cleaned.substring(emitted.length)
+            emitted = cleaned
+            trySend(AssistantEvent.ReplyDelta(delta))
+          }
+        }
+
+        override fun onDone() {
+          trySend(AssistantEvent.Completed)
+          close()
+        }
+
+        override fun onError(throwable: Throwable) {
+          trySend(AssistantEvent.Failed(throwable.message ?: "推理失败"))
+          close()
+        }
+      },
+    )
+
+    awaitClose { activeConversation.cancelProcess() }
+  }
+
+  override fun close() {
+    conversation?.runCatching { close() }
+    engine?.runCatching { close() }
+    conversation = null
+    engine = null
+  }
+
+  private fun Bitmap.toPngBytes(): ByteArray {
+    val stream = ByteArrayOutputStream()
+    compress(Bitmap.CompressFormat.PNG, 90, stream)
+    return stream.toByteArray()
+  }
+}

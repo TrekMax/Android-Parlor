@@ -1,0 +1,356 @@
+package com.listenai.localparlor.ui.parlor
+
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material.icons.rounded.VideocamOff
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ParlorScreen(
+  modifier: Modifier = Modifier,
+  viewModel: ParlorViewModel = viewModel(),
+) {
+  val state by viewModel.uiState.collectAsStateWithLifecycle()
+  val context = LocalContext.current
+  var hasRecordPermission by remember {
+    mutableStateOf(
+      ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+        PackageManager.PERMISSION_GRANTED
+    )
+  }
+  var hasCameraPermission by remember {
+    mutableStateOf(
+      ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+        PackageManager.PERMISSION_GRANTED
+    )
+  }
+  val permissionLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+      result ->
+      hasRecordPermission = result[Manifest.permission.RECORD_AUDIO] == true || hasRecordPermission
+      hasCameraPermission = result[Manifest.permission.CAMERA] == true || hasCameraPermission
+    }
+
+  LaunchedEffect(Unit) {
+    permissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA))
+  }
+  LaunchedEffect(hasRecordPermission) {
+    if (hasRecordPermission) {
+      viewModel.start()
+    }
+  }
+
+  Scaffold(
+    modifier = modifier.fillMaxSize(),
+    topBar = {
+      TopAppBar(
+        title = {
+          Column {
+            Text("Local Parlor", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+              "本地多模态语音会话",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        },
+        actions = {
+          IconButton(
+            enabled = hasCameraPermission,
+            onClick = viewModel::toggleCamera,
+          ) {
+            Icon(
+              if (state.cameraEnabled && hasCameraPermission) Icons.Rounded.Videocam
+              else Icons.Rounded.VideocamOff,
+              contentDescription = "Camera",
+            )
+          }
+        },
+        colors =
+          TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+      )
+    },
+  ) { contentPadding ->
+    Column(
+      modifier =
+        Modifier.fillMaxSize()
+          .background(MaterialTheme.colorScheme.background)
+          .padding(contentPadding)
+          .safeDrawingPadding()
+          .padding(horizontal = 16.dp, vertical = 12.dp),
+      verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+      StatusHeader(state = state)
+      CameraStage(
+        state = state,
+        cameraAvailable = hasCameraPermission,
+        onFrame = viewModel::onCameraFrame,
+      )
+      TranscriptPanel(state = state)
+      ConversationList(
+        turns = state.turns,
+        modifier = Modifier.fillMaxWidth().weight(1f),
+      )
+      if (!hasRecordPermission) {
+        Button(
+          onClick = {
+            permissionLauncher.launch(
+              arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+            )
+          },
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Icon(Icons.Rounded.Mic, contentDescription = null)
+          Spacer(Modifier.size(8.dp))
+          Text("启用语音会话")
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun StatusHeader(state: ParlorUiState) {
+  val color = phaseColor(state.phase)
+  Surface(
+    modifier = Modifier.fillMaxWidth(),
+    shape = RoundedCornerShape(8.dp),
+    color = MaterialTheme.colorScheme.surfaceContainer,
+  ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Box(Modifier.size(12.dp).background(color, CircleShape))
+      Icon(phaseIcon(state.phase), contentDescription = null, tint = color)
+      Column(Modifier.weight(1f)) {
+        Text(
+          state.phase.label,
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+          state.statusText,
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+      Text(
+        "${(state.amplitude * 100).toInt()}%",
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
+  }
+}
+
+@Composable
+private fun CameraStage(
+  state: ParlorUiState,
+  cameraAvailable: Boolean,
+  onFrame: (android.graphics.Bitmap) -> Unit,
+) {
+  val borderColor = phaseColor(state.phase)
+  Box(
+    modifier =
+      Modifier.fillMaxWidth()
+        .aspectRatio(16f / 9f)
+        .clip(RoundedCornerShape(8.dp))
+        .border(3.dp, borderColor, RoundedCornerShape(8.dp))
+        .background(MaterialTheme.colorScheme.surfaceVariant),
+  ) {
+    if (state.cameraEnabled && cameraAvailable) {
+      CameraPreview(enabled = true, onFrame = onFrame, modifier = Modifier.fillMaxSize())
+    } else {
+      Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+      ) {
+        Icon(
+          Icons.Rounded.VideocamOff,
+          contentDescription = null,
+          modifier = Modifier.size(42.dp),
+          tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+          "仅语音",
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = MaterialTheme.typography.titleMedium,
+        )
+      }
+    }
+    Waveform(
+      values = state.waveform,
+      color = borderColor,
+      modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(54.dp),
+    )
+  }
+}
+
+@Composable
+private fun TranscriptPanel(state: ParlorUiState) {
+  AnimatedVisibility(visible = state.currentTranscript.isNotBlank() || state.currentReply.isNotBlank()) {
+    Surface(
+      modifier = Modifier.fillMaxWidth(),
+      shape = RoundedCornerShape(8.dp),
+      color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+      Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (state.currentTranscript.isNotBlank()) {
+          AssistChip(
+            onClick = {},
+            label = { Text(state.currentTranscript) },
+            leadingIcon = { Icon(Icons.Rounded.GraphicEq, contentDescription = null) },
+          )
+        }
+        if (state.currentReply.isNotBlank()) {
+          Text(
+            state.currentReply,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun ConversationList(turns: List<ConversationTurn>, modifier: Modifier = Modifier) {
+  LazyColumn(
+    modifier = modifier,
+    verticalArrangement = Arrangement.spacedBy(10.dp),
+    reverseLayout = true,
+  ) {
+    items(turns.asReversed(), key = { it.id }) { turn ->
+      Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surface,
+      ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          if (turn.transcript.isNotBlank()) {
+            Text(
+              "你：${turn.transcript}",
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          if (turn.reply.isNotBlank()) {
+            Text(turn.reply, style = MaterialTheme.typography.bodyLarge)
+          }
+          if (turn.imageAttached) {
+            Text(
+              "已附当前画面",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.tertiary,
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun Waveform(values: List<Float>, color: Color, modifier: Modifier = Modifier) {
+  Canvas(modifier = modifier.background(Color.Black.copy(alpha = 0.18f))) {
+    if (values.isEmpty()) return@Canvas
+    val gap = size.width / values.size
+    values.forEachIndexed { index, value ->
+      val barHeight = (size.height * value.coerceIn(0.04f, 1f)).coerceAtLeast(4f)
+      val x = index * gap + gap / 2
+      drawLine(
+        color = color.copy(alpha = 0.82f),
+        start = Offset(x, size.height / 2 - barHeight / 2),
+        end = Offset(x, size.height / 2 + barHeight / 2),
+        strokeWidth = gap.coerceAtMost(8f) * 0.55f,
+        cap = StrokeCap.Round,
+      )
+    }
+    drawRect(
+      color = Color.Transparent,
+      size = Size(size.width, size.height),
+    )
+  }
+}
+
+private fun phaseColor(phase: ConversationPhase): Color =
+  when (phase) {
+    ConversationPhase.Loading -> Color(0xFF6C7A00)
+    ConversationPhase.Listening -> Color(0xFF16855A)
+    ConversationPhase.Thinking -> Color(0xFFB76000)
+    ConversationPhase.Speaking -> Color(0xFF1769AA)
+    ConversationPhase.Disconnected -> Color(0xFFC2412D)
+  }
+
+private fun phaseIcon(phase: ConversationPhase) =
+  when (phase) {
+    ConversationPhase.Loading -> Icons.Rounded.Psychology
+    ConversationPhase.Listening -> Icons.Rounded.Mic
+    ConversationPhase.Thinking -> Icons.Rounded.Psychology
+    ConversationPhase.Speaking -> Icons.Rounded.RecordVoiceOver
+    ConversationPhase.Disconnected -> Icons.Rounded.CloudOff
+  }
