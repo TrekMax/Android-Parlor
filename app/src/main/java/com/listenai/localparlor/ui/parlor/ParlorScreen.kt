@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -81,6 +83,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -217,19 +221,21 @@ fun ParlorScreen(
         )
       }
     } else {
+      val density = LocalDensity.current
+      val imeVisible = WindowInsets.ime.getBottom(density) > 0
       val bottomContentPadding = contentPadding.calculateBottomPadding()
       Column(
         modifier =
           Modifier.fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .padding(top = contentPadding.calculateTopPadding())
-            .safeDrawingPadding()
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
       ) {
         CameraStage(
           state = state,
           cameraAvailable = hasCameraPermission,
+          compact = imeVisible,
           onToggleFacing = viewModel::toggleCameraFacing,
           onFrame = viewModel::onCameraFrame,
         )
@@ -239,6 +245,9 @@ fun ParlorScreen(
           contentPadding = PaddingValues(bottom = bottomContentPadding + 4.dp),
           verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+          items(state.turns.asReversed(), key = { it.id }) { turn ->
+            ConversationTurnCard(turn = turn)
+          }
           item {
             ModelAndVadPanel(
               state = state,
@@ -246,10 +255,6 @@ fun ParlorScreen(
               onSelectLoadMode = viewModel::selectModelLoadMode,
               onOpenSettings = viewModel::openSettings,
             )
-          }
-          item { TranscriptPanel(state = state) }
-          items(state.turns.asReversed(), key = { it.id }) { turn ->
-            ConversationTurnCard(turn = turn)
           }
           if (!hasRecordPermission) {
             item {
@@ -431,14 +436,20 @@ private fun ModelMenuItem(model: LocalModel) {
 private fun CameraStage(
   state: ParlorUiState,
   cameraAvailable: Boolean,
+  compact: Boolean,
   onToggleFacing: () -> Unit,
   onFrame: (android.graphics.Bitmap) -> Unit,
 ) {
   val borderColor = phaseColor(state.phase)
+  val sizeModifier =
+    if (compact) {
+      Modifier.fillMaxWidth().height(156.dp)
+    } else {
+      Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+    }
   Box(
     modifier =
-      Modifier.fillMaxWidth()
-        .aspectRatio(16f / 9f)
+      sizeModifier
         .clip(RoundedCornerShape(8.dp))
         .border(3.dp, borderColor, RoundedCornerShape(8.dp))
         .background(MaterialTheme.colorScheme.surfaceVariant),
@@ -594,6 +605,7 @@ private fun TextInputBar(
   modifier: Modifier = Modifier,
 ) {
   val focusRequester = remember { FocusRequester() }
+  val focusManager = LocalFocusManager.current
   val keyboardController = LocalSoftwareKeyboardController.current
   val context = LocalContext.current
   val view = LocalView.current
@@ -602,11 +614,21 @@ private fun TextInputBar(
     if (!enabled) return
     focusRequester.requestFocus()
     view.post {
-      keyboardController?.show()
-      context
-        .getSystemService(InputMethodManager::class.java)
-        ?.showSoftInput(view, InputMethodManager.SHOW_FORCED)
+      val inputMethodManager = context.getSystemService(InputMethodManager::class.java)
+      fun requestShow() {
+        keyboardController?.show()
+        inputMethodManager?.showSoftInput(view, InputMethodManager.SHOW_FORCED)
+      }
+      requestShow()
+      view.postDelayed(::requestShow, 160L)
+      view.postDelayed(::requestShow, 360L)
     }
+  }
+  fun submitText() {
+    if (!enabled || text.isBlank()) return
+    keyboardController?.hide()
+    focusManager.clearFocus()
+    onSubmit()
   }
   Surface(
     modifier = modifier,
@@ -645,11 +667,11 @@ private fun TextInputBar(
         keyboardActions =
           KeyboardActions(
             onSend = {
-              if (enabled && text.isNotBlank()) onSubmit()
+              submitText()
             }
           ),
       )
-      IconButton(enabled = enabled && text.isNotBlank(), onClick = onSubmit) {
+      IconButton(enabled = enabled && text.isNotBlank(), onClick = ::submitText) {
         Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send")
       }
     }

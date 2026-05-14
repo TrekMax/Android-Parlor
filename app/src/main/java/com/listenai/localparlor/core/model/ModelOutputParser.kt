@@ -7,9 +7,14 @@ object ModelOutputParser {
   }
 
   fun cleanReply(text: String): String {
-    return text
+    val withoutReasoning =
+      text
       .replace(Regex("""<think>.*?</think>""", RegexOption.DOT_MATCHES_ALL), "")
-      .replace(Regex("""</?reply>"""), "")
+      .trim()
+    if (Regex("""<reply\s*""").matches(withoutReasoning)) return ""
+    return withoutReasoning
+      .replace(Regex("""^\s*<reply>\s*"""), "")
+      .replace(Regex("""\s*</reply>\s*$"""), "")
       .trim()
   }
 }

@@ -163,23 +163,42 @@ class LiteRtAssistantEngine(
         """.trimIndent()
       )
 
+    val rawReplyBuffer = StringBuilder()
     var emitted = ""
+    fun currentReplyText(): String =
+      ModelOutputParser.extractTaggedValue(rawReplyBuffer.toString(), "reply")
+        .ifBlank { ModelOutputParser.cleanReply(rawReplyBuffer.toString()) }
+
+    fun appendRawReply(raw: String): String {
+      if (raw.startsWith(rawReplyBuffer.toString())) {
+        rawReplyBuffer.clear()
+        rawReplyBuffer.append(raw)
+      } else {
+        rawReplyBuffer.append(raw)
+      }
+      return currentReplyText()
+    }
+
+    fun emitReplyText(reply: String) {
+      if (reply.isBlank() || reply.length <= emitted.length) return
+      val delta = reply.substring(emitted.length)
+      emitted = reply
+      trySend(AssistantEvent.ReplyDelta(delta))
+    }
+
     runCatching {
         activeConversation.sendMessageAsync(
           Contents.of(answerContents),
           object : MessageCallback {
             override fun onMessage(message: Message) {
-              val cleaned =
-                ModelOutputParser.extractTaggedValue(message.toString(), "reply")
-                  .ifBlank { ModelOutputParser.cleanReply(message.toString()) }
-              if (cleaned.length > emitted.length) {
-                val delta = cleaned.substring(emitted.length)
-                emitted = cleaned
-                trySend(AssistantEvent.ReplyDelta(delta))
-              }
+              emitReplyText(appendRawReply(message.toString()))
             }
 
             override fun onDone() {
+              if (emitted.isBlank()) {
+                Log.w(TAG, "模型没有生成有效回复，rawReply=$rawReplyBuffer")
+                emitReplyText("我这次没有生成有效回复，请再说一遍。")
+              }
               trySend(AssistantEvent.Completed)
               output.close()
             }

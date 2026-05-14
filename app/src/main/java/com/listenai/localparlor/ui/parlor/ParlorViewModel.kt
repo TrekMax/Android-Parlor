@@ -191,7 +191,9 @@ class ParlorViewModel(application: Application) : AndroidViewModel(application) 
   }
 
   fun setTypedMessage(message: String) {
-    _uiState.update { it.copy(typedMessage = message) }
+    val suppressVad = message.isNotBlank()
+    inputSuppressed = suppressVad
+    _uiState.update { it.copy(typedMessage = message, inputSuppressed = suppressVad) }
   }
 
   fun submitTypedMessage() {
@@ -470,7 +472,11 @@ class ParlorViewModel(application: Application) : AndroidViewModel(application) 
       } else {
         null
       }
-    val turn = ConversationTurn(transcript = text, imageAttached = image != null)
+    val turn =
+      ConversationTurn(
+        transcript = text.ifBlank { "正在识别..." },
+        imageAttached = image != null,
+      )
     _uiState.update {
       it.copy(
         phase = ConversationPhase.Thinking,

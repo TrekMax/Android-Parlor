@@ -21,4 +21,14 @@ class ModelOutputParserTest {
 
     assertEquals("你好", ModelOutputParser.cleanReply(output))
   }
+
+  @Test
+  fun cleanReply_ignoresPartialReplyTag() {
+    assertEquals("", ModelOutputParser.cleanReply("<reply"))
+  }
+
+  @Test
+  fun cleanReply_unwrapsStreamingReplyBeforeCloseTag() {
+    assertEquals("你好", ModelOutputParser.cleanReply("<reply>你好"))
+  }
 }
