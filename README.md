@@ -13,10 +13,11 @@ Local Parlor 是一个参考 `parlor` 与 Google AI Edge `gallery` 构建的 And
 - 回声抑制：AI 播放和播放后 1200ms 冷却期间抑制 VAD 输入，降低误触发。
 - 确定性查询：内置当前时间/日期和当前天气查询，天气使用 Open-Meteo。
 - 单会话限制：进程内只允许一个活跃语音会话，第二个会话会进入 `Disconnected`。
+- 模型管理：设置页可配置 `.litertlm` 下载源、触发下载并查看进度；主页可选择本地模型。
 
 ## 模型配置
 
-默认会在 App 外部私有目录的 `models/` 下查找 `.litertlm` 文件；找不到时会下载：
+默认会在 App 外部私有目录的 `models/` 下查找 `.litertlm` 文件。首次启动如果没有可用模型，主页会提示进入设置页下载或放入本地模型。设置页默认下载源为：
 
 ```text
 https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm
@@ -33,8 +34,7 @@ DEFAULT_TTS_VOICE_NAME=your_android_tts_voice \
 可配置项：
 
 - `LOCAL_MODEL_DIR`：本地 `.litertlm` 文件或目录。
-- `DEFAULT_MODEL_URL`：默认模型下载地址。
-- `DEFAULT_MODEL_FILE_NAME`：默认模型保存文件名。
+- `DEFAULT_MODEL_URL`：设置页默认模型下载地址。
 - `DEFAULT_TTS_VOICE_NAME`：Android TTS 固定音色名称。
 - `TTS_VOICE_DESCRIPTION`：音色描述，保留给本地 TTS 后端使用。
 - `TTS_REFERENCE_AUDIO` / `TTS_REFERENCE_TEXT`：参考音频和文本配置，保留给本地 TTS 后端使用。

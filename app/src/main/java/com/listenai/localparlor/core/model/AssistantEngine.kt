@@ -21,7 +21,7 @@ sealed interface AssistantEvent {
 }
 
 interface AssistantEngine {
-  suspend fun warmUp(): String?
+  suspend fun warmUp(modelPath: String? = null): String?
 
   fun respond(request: AssistantRequest): Flow<AssistantEvent>
 

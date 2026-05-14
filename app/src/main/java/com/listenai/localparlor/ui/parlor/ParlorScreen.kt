@@ -25,15 +25,21 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.VideocamOff
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,6 +47,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -63,6 +70,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.listenai.localparlor.core.modelstore.LocalModel
+import com.listenai.localparlor.ui.settings.SettingsScreen
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -106,24 +115,40 @@ fun ParlorScreen(
       TopAppBar(
         title = {
           Column {
-            Text("Local Parlor", maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-              "本地多模态语音会话",
+              if (state.showSettings) "设置" else "Local Parlor",
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+              if (state.showSettings) "模型下载与选择" else "本地多模态语音会话",
               style = MaterialTheme.typography.labelMedium,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
         },
+        navigationIcon = {
+          if (state.showSettings) {
+            IconButton(onClick = viewModel::closeSettings) {
+              Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+            }
+          }
+        },
         actions = {
-          IconButton(
-            enabled = hasCameraPermission,
-            onClick = viewModel::toggleCamera,
-          ) {
-            Icon(
-              if (state.cameraEnabled && hasCameraPermission) Icons.Rounded.Videocam
-              else Icons.Rounded.VideocamOff,
-              contentDescription = "Camera",
-            )
+          if (!state.showSettings) {
+            IconButton(onClick = viewModel::openSettings) {
+              Icon(Icons.Rounded.Settings, contentDescription = "Settings")
+            }
+            IconButton(
+              enabled = hasCameraPermission,
+              onClick = viewModel::toggleCamera,
+            ) {
+              Icon(
+                if (state.cameraEnabled && hasCameraPermission) Icons.Rounded.Videocam
+                else Icons.Rounded.VideocamOff,
+                contentDescription = "Camera",
+              )
+            }
           }
         },
         colors =
@@ -140,29 +165,44 @@ fun ParlorScreen(
           .padding(horizontal = 16.dp, vertical = 12.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-      StatusHeader(state = state)
-      CameraStage(
-        state = state,
-        cameraAvailable = hasCameraPermission,
-        onFrame = viewModel::onCameraFrame,
-      )
-      TranscriptPanel(state = state)
-      ConversationList(
-        turns = state.turns,
-        modifier = Modifier.fillMaxWidth().weight(1f),
-      )
-      if (!hasRecordPermission) {
-        Button(
-          onClick = {
-            permissionLauncher.launch(
-              arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
-            )
-          },
-          modifier = Modifier.fillMaxWidth(),
-        ) {
-          Icon(Icons.Rounded.Mic, contentDescription = null)
-          Spacer(Modifier.size(8.dp))
-          Text("启用语音会话")
+      if (state.showSettings) {
+        SettingsScreen(
+          state = state,
+          onDownloadUrlChange = viewModel::setDownloadUrl,
+          onDownloadClick = viewModel::downloadModel,
+          onSelectModel = viewModel::selectModel,
+          modifier = Modifier.fillMaxWidth().weight(1f),
+        )
+      } else {
+        StatusHeader(state = state)
+        ModelSelector(
+          state = state,
+          onSelectModel = viewModel::selectModel,
+          onOpenSettings = viewModel::openSettings,
+        )
+        CameraStage(
+          state = state,
+          cameraAvailable = hasCameraPermission,
+          onFrame = viewModel::onCameraFrame,
+        )
+        TranscriptPanel(state = state)
+        ConversationList(
+          turns = state.turns,
+          modifier = Modifier.fillMaxWidth().weight(1f),
+        )
+        if (!hasRecordPermission) {
+          Button(
+            onClick = {
+              permissionLauncher.launch(
+                arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+              )
+            },
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Icon(Icons.Rounded.Mic, contentDescription = null)
+            Spacer(Modifier.size(8.dp))
+            Text("启用语音会话")
+          }
         }
       }
     }
@@ -202,6 +242,83 @@ private fun StatusHeader(state: ParlorUiState) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
     }
+  }
+}
+
+@Composable
+private fun ModelSelector(
+  state: ParlorUiState,
+  onSelectModel: (String) -> Unit,
+  onOpenSettings: () -> Unit,
+) {
+  var expanded by remember { mutableStateOf(false) }
+  val selectedModel = state.models.firstOrNull { it.path == state.selectedModelPath }
+  Surface(
+    modifier = Modifier.fillMaxWidth(),
+    shape = RoundedCornerShape(8.dp),
+    color = MaterialTheme.colorScheme.surfaceContainer,
+  ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Icon(
+        Icons.Rounded.Psychology,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.primary,
+      )
+      Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+          "当前模型",
+          style = MaterialTheme.typography.labelLarge,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+          selectedModel?.name ?: "未选择模型",
+          style = MaterialTheme.typography.bodyLarge,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+      Box {
+        TextButton(enabled = state.models.isNotEmpty(), onClick = { expanded = true }) {
+          Text("选择")
+          Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+          state.models.forEach { model ->
+            DropdownMenuItem(
+              text = { ModelMenuItem(model = model) },
+              leadingIcon = {
+                if (model.path == state.selectedModelPath) {
+                  Icon(Icons.Rounded.CheckCircle, contentDescription = null)
+                }
+              },
+              onClick = {
+                expanded = false
+                onSelectModel(model.path)
+              },
+            )
+          }
+        }
+      }
+      IconButton(onClick = onOpenSettings) {
+        Icon(Icons.Rounded.Settings, contentDescription = "Settings")
+      }
+    }
+  }
+}
+
+@Composable
+private fun ModelMenuItem(model: LocalModel) {
+  Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Text(model.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(
+      formatBytes(model.sizeBytes),
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
   }
 }
 
@@ -354,3 +471,15 @@ private fun phaseIcon(phase: ConversationPhase) =
     ConversationPhase.Speaking -> Icons.Rounded.RecordVoiceOver
     ConversationPhase.Disconnected -> Icons.Rounded.CloudOff
   }
+
+private fun formatBytes(bytes: Long): String {
+  if (bytes < 1024L) return "$bytes B"
+  val units = listOf("KB", "MB", "GB")
+  var value = bytes.toDouble() / 1024.0
+  var index = 0
+  while (value >= 1024.0 && index < units.lastIndex) {
+    value /= 1024.0
+    index += 1
+  }
+  return "%.1f %s".format(value, units[index])
+}

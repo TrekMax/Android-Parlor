@@ -27,9 +27,9 @@ class LiteRtAssistantEngine(
   private var engine: Engine? = null
   private var conversation: Conversation? = null
 
-  override suspend fun warmUp(): String? {
+  override suspend fun warmUp(modelPath: String?): String? {
     return runCatching {
-        val model = modelResolver.resolve()
+        val model = modelResolver.resolve(modelPath)
         val engineConfig =
           EngineConfig(
             modelPath = model.absolutePath,
@@ -58,10 +58,11 @@ class LiteRtAssistantEngine(
   }
 
   override fun respond(request: AssistantRequest): Flow<AssistantEvent> = callbackFlow {
+    val output = this
     val activeConversation = conversation
     if (activeConversation == null) {
       trySend(AssistantEvent.Failed("本地模型尚未初始化"))
-      close()
+      output.close()
       return@callbackFlow
     }
 
@@ -135,12 +136,12 @@ class LiteRtAssistantEngine(
 
         override fun onDone() {
           trySend(AssistantEvent.Completed)
-          close()
+          output.close()
         }
 
         override fun onError(throwable: Throwable) {
           trySend(AssistantEvent.Failed(throwable.message ?: "推理失败"))
-          close()
+          output.close()
         }
       },
     )

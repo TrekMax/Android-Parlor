@@ -4,15 +4,22 @@ import android.app.Application
 import android.graphics.Bitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.listenai.localparlor.BuildConfig
 import com.listenai.localparlor.core.audio.VoiceActivityRecorder
 import com.listenai.localparlor.core.audio.WavEncoder
 import com.listenai.localparlor.core.model.AssistantEngine
 import com.listenai.localparlor.core.model.AssistantEvent
 import com.listenai.localparlor.core.model.AssistantRequest
 import com.listenai.localparlor.core.model.LiteRtAssistantEngine
+import com.listenai.localparlor.core.modelstore.LocalModel
+import com.listenai.localparlor.core.modelstore.ModelCatalog
+import com.listenai.localparlor.core.modelstore.ModelDownloadRepository
+import com.listenai.localparlor.core.modelstore.ModelDownloadState
+import com.listenai.localparlor.core.modelstore.ModelSettingsStore
 import com.listenai.localparlor.core.session.AppSessionGuard
 import com.listenai.localparlor.core.tools.AssistantTools
 import com.listenai.localparlor.core.tts.AndroidStreamingTtsPlayer
+import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -48,23 +55,58 @@ data class ParlorUiState(
   val currentTranscript: String = "",
   val currentReply: String = "",
   val turns: List<ConversationTurn> = emptyList(),
+  val models: List<LocalModel> = emptyList(),
+  val selectedModelPath: String? = null,
+  val downloadUrl: String = "",
+  val downloadState: ModelDownloadState = ModelDownloadState.Idle,
+  val showSettings: Boolean = false,
 )
 
 class ParlorViewModel(application: Application) : AndroidViewModel(application) {
   private val ownerId = UUID.randomUUID().toString()
-  private val engine: AssistantEngine = LiteRtAssistantEngine(application.applicationContext)
+  private val appContext = application.applicationContext
+  private val appModelsDir =
+    File(application.getExternalFilesDir(null) ?: application.filesDir, "models").apply { mkdirs() }
+  private val modelSettingsStore = ModelSettingsStore(appContext)
+  private val modelCatalog =
+    ModelCatalog(
+      buildList {
+        BuildConfig.LOCAL_MODEL_DIR.takeIf { it.isNotBlank() }?.let { add(File(it)) }
+        add(appModelsDir)
+      }
+    )
+  private val downloader = ModelDownloadRepository(appModelsDir)
+  private var engine: AssistantEngine = LiteRtAssistantEngine(appContext)
   private val tools = AssistantTools()
-  private val tts = AndroidStreamingTtsPlayer(application.applicationContext)
+  private val tts = AndroidStreamingTtsPlayer(appContext)
   private val _uiState = MutableStateFlow(ParlorUiState())
   val uiState: StateFlow<ParlorUiState> = _uiState.asStateFlow()
 
   private var recorder: VoiceActivityRecorder? = null
   private var activeJob: Job? = null
+  private var downloadJob: Job? = null
   @Volatile private var inputSuppressed = false
   @Volatile private var latestFrame: Bitmap? = null
 
+  init {
+    _uiState.update { it.copy(downloadUrl = modelSettingsStore.downloadUrl) }
+    refreshModels()
+  }
+
   fun start() {
     if (recorder != null || activeJob?.isActive == true) return
+    refreshModels()
+    val selectedModelPath = _uiState.value.selectedModelPath
+    if (selectedModelPath == null) {
+      _uiState.update {
+        it.copy(
+          phase = ConversationPhase.Disconnected,
+          statusText = "请先在设置页下载或选择 .litertlm 模型",
+        )
+      }
+      return
+    }
+
     if (!AppSessionGuard.instance.acquire(ownerId)) {
       _uiState.update {
         it.copy(
@@ -80,8 +122,10 @@ class ParlorViewModel(application: Application) : AndroidViewModel(application) 
     }
     activeJob =
       viewModelScope.launch {
-        val error = engine.warmUp()
+        val error = engine.warmUp(selectedModelPath)
         if (error != null) {
+          engine.close()
+          AppSessionGuard.instance.release(ownerId)
           _uiState.update {
             it.copy(phase = ConversationPhase.Disconnected, statusText = error)
           }
@@ -103,16 +147,125 @@ class ParlorViewModel(application: Application) : AndroidViewModel(application) 
     }
   }
 
+  fun openSettings() {
+    refreshModels()
+    _uiState.update { it.copy(showSettings = true) }
+  }
+
+  fun closeSettings() {
+    _uiState.update { it.copy(showSettings = false) }
+  }
+
+  fun setDownloadUrl(url: String) {
+    modelSettingsStore.downloadUrl = url
+    _uiState.update { it.copy(downloadUrl = url) }
+  }
+
+  fun downloadModel() {
+    if (downloadJob?.isActive == true) return
+    val url = _uiState.value.downloadUrl.trim()
+    modelSettingsStore.downloadUrl = url
+    downloadJob =
+      viewModelScope.launch {
+        downloader.download(url).collect { state ->
+          when (state) {
+            ModelDownloadState.Idle -> _uiState.update { it.copy(downloadState = state) }
+            is ModelDownloadState.Running ->
+              _uiState.update {
+                it.copy(downloadState = state, statusText = "正在下载模型 ${state.fileName}")
+              }
+            is ModelDownloadState.Completed -> {
+              modelSettingsStore.selectedModelPath = state.model.path
+              refreshModels()
+              _uiState.update {
+                it.copy(
+                  downloadState = state,
+                  selectedModelPath = state.model.path,
+                  statusText = "模型下载完成：${state.model.name}",
+                )
+              }
+              restartSessionAfterModelChange("正在加载新模型")
+            }
+            is ModelDownloadState.Failed ->
+              _uiState.update {
+                it.copy(downloadState = state, statusText = state.message)
+              }
+          }
+        }
+      }
+  }
+
+  fun selectModel(path: String) {
+    if (path == _uiState.value.selectedModelPath) return
+    if (!canSwitchModelNow()) {
+      _uiState.update { it.copy(statusText = "请等待当前回答结束后再切换模型") }
+      return
+    }
+
+    modelSettingsStore.selectedModelPath = path
+    _uiState.update {
+      it.copy(
+        selectedModelPath = path,
+        statusText = "已选择模型：${File(path).name}",
+        currentTranscript = "",
+        currentReply = "",
+      )
+    }
+    restartSessionAfterModelChange("正在加载所选模型")
+  }
+
   fun onCameraFrame(bitmap: Bitmap) {
     latestFrame?.recycle()
     latestFrame = bitmap.copy(Bitmap.Config.ARGB_8888, false)
   }
 
+  private fun refreshModels() {
+    val models = modelCatalog.listModels()
+    val selectedModelPath =
+      modelSettingsStore.selectedModelPath?.takeIf { selected ->
+        models.any { it.path == selected }
+      } ?: models.firstOrNull()?.path
+    if (selectedModelPath != modelSettingsStore.selectedModelPath) {
+      modelSettingsStore.selectedModelPath = selectedModelPath
+    }
+    _uiState.update {
+      it.copy(
+        models = models,
+        selectedModelPath = selectedModelPath,
+        downloadUrl = modelSettingsStore.downloadUrl,
+      )
+    }
+  }
+
+  private fun canSwitchModelNow(): Boolean =
+    _uiState.value.phase !in
+      setOf(ConversationPhase.Loading, ConversationPhase.Thinking, ConversationPhase.Speaking)
+
+  private fun restartSessionAfterModelChange(statusText: String) {
+    if (!canSwitchModelNow()) return
+    recorder?.stop()
+    recorder = null
+    activeJob?.cancel()
+    activeJob = null
+    inputSuppressed = false
+    engine.close()
+    engine = LiteRtAssistantEngine(appContext)
+    AppSessionGuard.instance.release(ownerId)
+    _uiState.update {
+      it.copy(
+        phase = ConversationPhase.Loading,
+        statusText = statusText,
+        currentTranscript = "",
+        currentReply = "",
+      )
+    }
+    start()
+  }
+
   private fun startRecorder() {
-    val context = getApplication<Application>().applicationContext
-    recorder =
+    val newRecorder =
       VoiceActivityRecorder(
-          context = context,
+          context = appContext,
           scope = viewModelScope,
           inputSuppressed = { inputSuppressed },
           onAmplitude = ::updateAmplitude,
@@ -123,12 +276,16 @@ class ParlorViewModel(application: Application) : AndroidViewModel(application) 
           },
           onUtterance = ::handleUtterance,
           onError = { message ->
+            recorder?.stop()
+            recorder = null
+            AppSessionGuard.instance.release(ownerId)
             _uiState.update {
               it.copy(phase = ConversationPhase.Disconnected, statusText = message)
             }
           },
         )
-        .also { it.start() }
+    recorder = newRecorder
+    newRecorder.start()
   }
 
   private fun updateAmplitude(amplitude: Float) {
