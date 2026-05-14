@@ -465,7 +465,11 @@ class ParlorViewModel(application: Application) : AndroidViewModel(application) 
     if (audioPcm?.isEmpty() == true || (audioPcm == null && text.isBlank())) return
     setInputSuppressed(true)
     val image =
-      if (_uiState.value.cameraEnabled) latestFrame?.copy(Bitmap.Config.ARGB_8888, false) else null
+      if (audioPcm != null && _uiState.value.cameraEnabled) {
+        latestFrame?.copy(Bitmap.Config.ARGB_8888, false)
+      } else {
+        null
+      }
     val turn = ConversationTurn(transcript = text, imageAttached = image != null)
     _uiState.update {
       it.copy(
