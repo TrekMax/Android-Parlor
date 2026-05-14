@@ -2,6 +2,7 @@ package com.listenai.localparlor.ui.parlor
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -28,7 +29,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -56,6 +56,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -68,14 +69,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -210,49 +217,54 @@ fun ParlorScreen(
         )
       }
     } else {
-      LazyColumn(
+      val bottomContentPadding = contentPadding.calculateBottomPadding()
+      Column(
         modifier =
           Modifier.fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .padding(contentPadding)
-            .safeDrawingPadding(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            .padding(top = contentPadding.calculateTopPadding())
+            .safeDrawingPadding()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
       ) {
-        item {
-          CameraStage(
-            state = state,
-            cameraAvailable = hasCameraPermission,
-            onToggleFacing = viewModel::toggleCameraFacing,
-            onFrame = viewModel::onCameraFrame,
-          )
-        }
-        item { StatusHeader(state = state) }
-        item {
-          ModelAndVadPanel(
-            state = state,
-            onSelectModel = viewModel::selectModel,
-            onSelectLoadMode = viewModel::selectModelLoadMode,
-            onOpenSettings = viewModel::openSettings,
-          )
-        }
-        item { TranscriptPanel(state = state) }
-        items(state.turns.asReversed(), key = { it.id }) { turn ->
-          ConversationTurnCard(turn = turn)
-        }
-        if (!hasRecordPermission) {
+        CameraStage(
+          state = state,
+          cameraAvailable = hasCameraPermission,
+          onToggleFacing = viewModel::toggleCameraFacing,
+          onFrame = viewModel::onCameraFrame,
+        )
+        StatusHeader(state = state)
+        LazyColumn(
+          modifier = Modifier.fillMaxWidth().weight(1f),
+          contentPadding = PaddingValues(bottom = bottomContentPadding + 4.dp),
+          verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
           item {
-            Button(
-              onClick = {
-                permissionLauncher.launch(
-                  arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
-                )
-              },
-              modifier = Modifier.fillMaxWidth(),
-            ) {
-              Icon(Icons.Rounded.Mic, contentDescription = null)
-              Spacer(Modifier.size(8.dp))
-              Text("启用语音会话")
+            ModelAndVadPanel(
+              state = state,
+              onSelectModel = viewModel::selectModel,
+              onSelectLoadMode = viewModel::selectModelLoadMode,
+              onOpenSettings = viewModel::openSettings,
+            )
+          }
+          item { TranscriptPanel(state = state) }
+          items(state.turns.asReversed(), key = { it.id }) { turn ->
+            ConversationTurnCard(turn = turn)
+          }
+          if (!hasRecordPermission) {
+            item {
+              Button(
+                onClick = {
+                  permissionLauncher.launch(
+                    arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+                  )
+                },
+                modifier = Modifier.fillMaxWidth(),
+              ) {
+                Icon(Icons.Rounded.Mic, contentDescription = null)
+                Spacer(Modifier.size(8.dp))
+                Text("启用语音会话")
+              }
             }
           }
         }
@@ -572,6 +584,7 @@ private fun TranscriptPanel(state: ParlorUiState) {
   }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun TextInputBar(
   text: String,
@@ -580,6 +593,21 @@ private fun TextInputBar(
   onSubmit: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val focusRequester = remember { FocusRequester() }
+  val keyboardController = LocalSoftwareKeyboardController.current
+  val context = LocalContext.current
+  val view = LocalView.current
+  @Suppress("DEPRECATION")
+  fun showKeyboard() {
+    if (!enabled) return
+    focusRequester.requestFocus()
+    view.post {
+      keyboardController?.show()
+      context
+        .getSystemService(InputMethodManager::class.java)
+        ?.showSoftInput(view, InputMethodManager.SHOW_FORCED)
+    }
+  }
   Surface(
     modifier = modifier,
     shape = RoundedCornerShape(8.dp),
@@ -590,14 +618,29 @@ private fun TextInputBar(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      BasicTextField(
+      OutlinedTextField(
         value = text,
         onValueChange = onTextChange,
-        modifier = Modifier.weight(1f),
+        modifier =
+          Modifier.weight(1f)
+            .heightIn(min = 56.dp)
+            .focusRequester(focusRequester)
+            .onFocusChanged { focusState ->
+              if (focusState.isFocused) {
+                showKeyboard()
+              }
+            },
         enabled = enabled,
         singleLine = true,
-        textStyle =
-          MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+        placeholder = {
+          Text(
+            "输入文字对话",
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        },
+        textStyle = MaterialTheme.typography.bodyLarge,
+        shape = RoundedCornerShape(8.dp),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
         keyboardActions =
           KeyboardActions(
@@ -605,33 +648,6 @@ private fun TextInputBar(
               if (enabled && text.isNotBlank()) onSubmit()
             }
           ),
-        decorationBox = { innerTextField ->
-          Box(
-            modifier =
-              Modifier.fillMaxWidth()
-                .heightIn(min = 52.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .border(
-                  1.dp,
-                  MaterialTheme.colorScheme.outlineVariant,
-                  RoundedCornerShape(8.dp),
-                )
-                .padding(horizontal = 14.dp),
-            contentAlignment = Alignment.CenterStart,
-          ) {
-            if (text.isBlank()) {
-              Text(
-                "输入文字对话",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-            }
-            innerTextField()
-          }
-        },
       )
       IconButton(enabled = enabled && text.isNotBlank(), onClick = onSubmit) {
         Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send")
