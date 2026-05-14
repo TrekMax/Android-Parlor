@@ -2,6 +2,7 @@ package com.listenai.localparlor.core.model
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.util.Log
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Content
 import com.google.ai.edge.litertlm.Contents
@@ -28,34 +29,58 @@ class LiteRtAssistantEngine(
   private var conversation: Conversation? = null
 
   override suspend fun warmUp(modelPath: String?): String? {
-    return runCatching {
-        val model = modelResolver.resolve(modelPath)
-        val engineConfig =
-          EngineConfig(
-            modelPath = model.absolutePath,
-            backend = Backend.CPU(),
-            audioBackend = Backend.CPU(),
-            visionBackend = Backend.GPU(),
-            maxNumTokens = 1024,
-            cacheDir = context.cacheDir.absolutePath,
-          )
-        val newEngine = Engine(engineConfig)
-        newEngine.initialize()
-        val systemInstruction =
-          Contents.of(
-            """
-            你是一个本地运行的中文语音助手。回答要短、自然、口语化。
-            当用户问题需要画面时才结合画面；画面不相关时不要强行描述。
-            如果系统提供确定性上下文，优先使用该上下文回答时间、日期或天气。
-            """.trimIndent()
-          )
-        engine = newEngine
-        conversation =
-          newEngine.createConversation(ConversationConfig(systemInstruction = systemInstruction))
-      }
-      .exceptionOrNull()
-      ?.let { it.message ?: "模型初始化失败" }
+    val model =
+      runCatching { modelResolver.resolve(modelPath) }
+        .getOrElse { throwable -> return throwable.message ?: "模型文件解析失败" }
+    var lastError: Throwable? = null
+    LiteRtLoadPlan.visionBackendAttempts().forEach { visionBackend ->
+      close()
+      val result = runCatching { initialize(model.absolutePath, visionBackend) }
+      if (result.isSuccess) return null
+      lastError = result.exceptionOrNull()
+      Log.w(TAG, "LiteRT 初始化失败，visionBackend=$visionBackend", lastError)
+    }
+    close()
+    return lastError?.message ?: "模型初始化失败"
   }
+
+  private fun initialize(modelPath: String, visionBackend: VisionBackendMode) {
+    var newEngine: Engine? = null
+    try {
+      val engineConfig =
+        EngineConfig(
+          modelPath = modelPath,
+          backend = Backend.CPU(),
+          audioBackend = Backend.CPU(),
+          visionBackend = visionBackend.toLiteRtBackend(),
+          maxNumTokens = 1024,
+          cacheDir = context.cacheDir.absolutePath,
+        )
+      newEngine = Engine(engineConfig)
+      newEngine.initialize()
+      engine = newEngine
+      conversation =
+        newEngine.createConversation(ConversationConfig(systemInstruction = systemInstruction()))
+      newEngine = null
+    } finally {
+      newEngine?.runCatching { close() }
+    }
+  }
+
+  private fun VisionBackendMode.toLiteRtBackend(): Backend =
+    when (this) {
+      VisionBackendMode.Gpu -> Backend.GPU()
+      VisionBackendMode.Cpu -> Backend.CPU()
+    }
+
+  private fun systemInstruction(): Contents =
+    Contents.of(
+      """
+      你是一个本地运行的中文语音助手。回答要短、自然、口语化。
+      当用户问题需要画面时才结合画面；画面不相关时不要强行描述。
+      如果系统提供确定性上下文，优先使用该上下文回答时间、日期或天气。
+      """.trimIndent()
+    )
 
   override fun respond(request: AssistantRequest): Flow<AssistantEvent> = callbackFlow {
     val output = this
@@ -160,5 +185,9 @@ class LiteRtAssistantEngine(
     val stream = ByteArrayOutputStream()
     compress(Bitmap.CompressFormat.PNG, 90, stream)
     return stream.toByteArray()
+  }
+
+  companion object {
+    private const val TAG = "LiteRtAssistantEngine"
   }
 }
