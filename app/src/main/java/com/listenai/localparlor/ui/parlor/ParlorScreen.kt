@@ -41,6 +41,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -70,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.listenai.localparlor.core.model.ModelLoadMode
 import com.listenai.localparlor.core.modelstore.LocalModel
 import com.listenai.localparlor.ui.settings.SettingsScreen
 
@@ -178,6 +180,7 @@ fun ParlorScreen(
         ModelSelector(
           state = state,
           onSelectModel = viewModel::selectModel,
+          onSelectLoadMode = viewModel::selectModelLoadMode,
           onOpenSettings = viewModel::openSettings,
         )
         CameraStage(
@@ -249,6 +252,7 @@ private fun StatusHeader(state: ParlorUiState) {
 private fun ModelSelector(
   state: ParlorUiState,
   onSelectModel: (String) -> Unit,
+  onSelectLoadMode: (ModelLoadMode) -> Unit,
   onOpenSettings: () -> Unit,
 ) {
   var expanded by remember { mutableStateOf(false) }
@@ -258,53 +262,71 @@ private fun ModelSelector(
     shape = RoundedCornerShape(8.dp),
     color = MaterialTheme.colorScheme.surfaceContainer,
   ) {
-    Row(
+    Column(
       modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(12.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      Icon(
-        Icons.Rounded.Psychology,
-        contentDescription = null,
-        tint = MaterialTheme.colorScheme.primary,
-      )
-      Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-          "当前模型",
-          style = MaterialTheme.typography.labelLarge,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        Icon(
+          Icons.Rounded.Psychology,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.primary,
         )
-        Text(
-          selectedModel?.name ?: "未选择模型",
-          style = MaterialTheme.typography.bodyLarge,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-      }
-      Box {
-        TextButton(enabled = state.models.isNotEmpty(), onClick = { expanded = true }) {
-          Text("选择")
-          Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+          Text(
+            "当前模型",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Text(
+            selectedModel?.name ?: "未选择模型",
+            style = MaterialTheme.typography.bodyLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-          state.models.forEach { model ->
-            DropdownMenuItem(
-              text = { ModelMenuItem(model = model) },
-              leadingIcon = {
-                if (model.path == state.selectedModelPath) {
-                  Icon(Icons.Rounded.CheckCircle, contentDescription = null)
-                }
-              },
-              onClick = {
-                expanded = false
-                onSelectModel(model.path)
-              },
-            )
+        Box {
+          TextButton(enabled = state.models.isNotEmpty(), onClick = { expanded = true }) {
+            Text("选择")
+            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null)
+          }
+          DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            state.models.forEach { model ->
+              DropdownMenuItem(
+                text = { ModelMenuItem(model = model) },
+                leadingIcon = {
+                  if (model.path == state.selectedModelPath) {
+                    Icon(Icons.Rounded.CheckCircle, contentDescription = null)
+                  }
+                },
+                onClick = {
+                  expanded = false
+                  onSelectModel(model.path)
+                },
+              )
+            }
           }
         }
+        IconButton(onClick = onOpenSettings) {
+          Icon(Icons.Rounded.Settings, contentDescription = "Settings")
+        }
       }
-      IconButton(onClick = onOpenSettings) {
-        Icon(Icons.Rounded.Settings, contentDescription = "Settings")
+      Text(
+        "加载方式",
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ModelLoadMode.entries.forEach { mode ->
+          FilterChip(
+            selected = state.modelLoadMode == mode,
+            onClick = { onSelectLoadMode(mode) },
+            label = { Text(mode.label) },
+          )
+        }
       }
     }
   }

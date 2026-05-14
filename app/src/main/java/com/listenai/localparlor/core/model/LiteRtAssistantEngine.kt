@@ -28,12 +28,12 @@ class LiteRtAssistantEngine(
   private var engine: Engine? = null
   private var conversation: Conversation? = null
 
-  override suspend fun warmUp(modelPath: String?): String? {
+  override suspend fun warmUp(modelPath: String?, loadMode: ModelLoadMode): String? {
     val model =
       runCatching { modelResolver.resolve(modelPath) }
         .getOrElse { throwable -> return throwable.message ?: "模型文件解析失败" }
     var lastError: Throwable? = null
-    LiteRtLoadPlan.visionBackendAttempts().forEach { visionBackend ->
+    LiteRtLoadPlan.visionBackendAttempts(loadMode).forEach { visionBackend ->
       close()
       val result = runCatching { initialize(model.absolutePath, visionBackend) }
       if (result.isSuccess) return null
@@ -41,7 +41,9 @@ class LiteRtAssistantEngine(
       Log.w(TAG, "LiteRT 初始化失败，visionBackend=$visionBackend", lastError)
     }
     close()
-    return lastError?.message ?: "模型初始化失败"
+    val message = lastError?.message ?: "模型初始化失败"
+    return if (loadMode == ModelLoadMode.Gpu) "GPU 加载失败，请切换 CPU 或自动切换：$message"
+    else message
   }
 
   private fun initialize(modelPath: String, visionBackend: VisionBackendMode) {

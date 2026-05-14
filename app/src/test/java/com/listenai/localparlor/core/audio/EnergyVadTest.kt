@@ -41,9 +41,24 @@ class EnergyVadTest {
     assertEquals(VadState.Idle, vad.state)
   }
 
+  @Test
+  fun defaultConfig_detectsModerateMicSpeech() {
+    val vad = EnergyVad()
+    val events = mutableListOf<VadEvent>()
+
+    repeat(4) { events += vad.acceptFrame(silenceFrame(), nowMs = it * 20L) }
+    repeat(12) { events += vad.acceptFrame(moderateSpeechFrame(), nowMs = 80L + it * 20L) }
+    repeat(40) { events += vad.acceptFrame(silenceFrame(), nowMs = 320L + it * 20L) }
+
+    assertTrue(events.any { it is VadEvent.SpeechStarted })
+    assertTrue(events.any { it is VadEvent.SpeechEnded })
+  }
+
   private fun silenceFrame(): ByteArray = shortFrame(ShortArray(320) { 0 })
 
   private fun speechFrame(): ByteArray = shortFrame(ShortArray(320) { 18_000 })
+
+  private fun moderateSpeechFrame(): ByteArray = shortFrame(ShortArray(320) { 2_400 })
 
   private fun shortFrame(samples: ShortArray): ByteArray {
     val bytes = ByteArray(samples.size * 2)

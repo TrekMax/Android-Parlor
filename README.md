@@ -13,7 +13,7 @@ Local Parlor 是一个参考 `parlor` 与 Google AI Edge `gallery` 构建的 And
 - 回声抑制：AI 播放和播放后 1200ms 冷却期间抑制 VAD 输入，降低误触发。
 - 确定性查询：内置当前时间/日期和当前天气查询，天气使用 Open-Meteo。
 - 单会话限制：进程内只允许一个活跃语音会话，第二个会话会进入 `Disconnected`。
-- 模型管理：设置页可配置 `.litertlm` 下载源、触发后台下载并查看进度；主页可选择本地模型。
+- 模型管理：设置页可配置 `.litertlm` 下载源、触发后台下载并查看进度；主页可选择本地模型和加载方式。
 
 ## 模型配置
 
@@ -38,6 +38,8 @@ DEFAULT_TTS_VOICE_NAME=your_android_tts_voice \
 - `DEFAULT_TTS_VOICE_NAME`：Android TTS 固定音色名称。
 - `TTS_VOICE_DESCRIPTION`：音色描述，保留给本地 TTS 后端使用。
 - `TTS_REFERENCE_AUDIO` / `TTS_REFERENCE_TEXT`：参考音频和文本配置，保留给本地 TTS 后端使用。
+
+主页加载方式支持 `GPU`、`CPU`、`自动切换`，默认 `GPU`。`自动切换` 会先尝试 GPU，失败后降级到 CPU。
 
 ## 常用命令
 

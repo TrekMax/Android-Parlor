@@ -11,6 +11,7 @@ import com.listenai.localparlor.core.model.AssistantEngine
 import com.listenai.localparlor.core.model.AssistantEvent
 import com.listenai.localparlor.core.model.AssistantRequest
 import com.listenai.localparlor.core.model.LiteRtAssistantEngine
+import com.listenai.localparlor.core.model.ModelLoadMode
 import com.listenai.localparlor.core.modelstore.LocalModel
 import com.listenai.localparlor.core.modelstore.ModelCatalog
 import com.listenai.localparlor.core.modelstore.ModelDownloadRepository
@@ -57,6 +58,7 @@ data class ParlorUiState(
   val turns: List<ConversationTurn> = emptyList(),
   val models: List<LocalModel> = emptyList(),
   val selectedModelPath: String? = null,
+  val modelLoadMode: ModelLoadMode = ModelLoadMode.Gpu,
   val downloadUrl: String = "",
   val downloadState: ModelDownloadState = ModelDownloadState.Idle,
   val showSettings: Boolean = false,
@@ -89,7 +91,12 @@ class ParlorViewModel(application: Application) : AndroidViewModel(application) 
   @Volatile private var latestFrame: Bitmap? = null
 
   init {
-    _uiState.update { it.copy(downloadUrl = modelSettingsStore.downloadUrl) }
+    _uiState.update {
+      it.copy(
+        downloadUrl = modelSettingsStore.downloadUrl,
+        modelLoadMode = modelSettingsStore.modelLoadMode,
+      )
+    }
     refreshModels()
     modelSettingsStore.activeDownloadWorkId
       ?.let { id -> runCatching { UUID.fromString(id) }.getOrNull() }
@@ -125,7 +132,7 @@ class ParlorViewModel(application: Application) : AndroidViewModel(application) 
     }
     activeJob =
       viewModelScope.launch {
-        val error = engine.warmUp(selectedModelPath)
+        val error = engine.warmUp(selectedModelPath, _uiState.value.modelLoadMode)
         if (error != null) {
           engine.close()
           AppSessionGuard.instance.release(ownerId)
@@ -250,6 +257,25 @@ class ParlorViewModel(application: Application) : AndroidViewModel(application) 
     restartSessionAfterModelChange("正在加载所选模型")
   }
 
+  fun selectModelLoadMode(loadMode: ModelLoadMode) {
+    if (loadMode == _uiState.value.modelLoadMode) return
+    if (!canSwitchModelNow()) {
+      _uiState.update { it.copy(statusText = "请等待当前回答结束后再切换加载方式") }
+      return
+    }
+
+    modelSettingsStore.modelLoadMode = loadMode
+    _uiState.update {
+      it.copy(
+        modelLoadMode = loadMode,
+        statusText = "已选择加载方式：${loadMode.label}",
+        currentTranscript = "",
+        currentReply = "",
+      )
+    }
+    restartSessionAfterModelChange("正在按 ${loadMode.label} 加载模型")
+  }
+
   fun onCameraFrame(bitmap: Bitmap) {
     latestFrame?.recycle()
     latestFrame = bitmap.copy(Bitmap.Config.ARGB_8888, false)
@@ -268,6 +294,7 @@ class ParlorViewModel(application: Application) : AndroidViewModel(application) 
       it.copy(
         models = models,
         selectedModelPath = selectedModelPath,
+        modelLoadMode = modelSettingsStore.modelLoadMode,
         downloadUrl = modelSettingsStore.downloadUrl,
       )
     }

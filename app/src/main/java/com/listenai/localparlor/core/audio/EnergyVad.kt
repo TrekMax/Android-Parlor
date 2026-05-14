@@ -7,10 +7,10 @@ import kotlin.math.sqrt
 
 data class VadConfig(
   val sampleRate: Int = 16_000,
-  val positiveSpeechThreshold: Float = 0.35f,
-  val negativeSpeechThreshold: Float = 0.20f,
-  val minSpeechMs: Long = 300,
-  val redemptionMs: Long = 800,
+  val positiveSpeechThreshold: Float = 0.04f,
+  val negativeSpeechThreshold: Float = 0.02f,
+  val minSpeechMs: Long = 180,
+  val redemptionMs: Long = 700,
   val preSpeechPadMs: Long = 300,
   val maxSpeechMs: Long = 20_000,
 )
