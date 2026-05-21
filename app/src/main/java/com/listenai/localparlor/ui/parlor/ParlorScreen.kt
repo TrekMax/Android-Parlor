@@ -29,6 +29,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -90,6 +93,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -98,6 +102,9 @@ import com.listenai.localparlor.core.audio.VadState
 import com.listenai.localparlor.core.model.ModelLoadMode
 import com.listenai.localparlor.core.modelstore.LocalModel
 import com.listenai.localparlor.ui.settings.SettingsScreen
+
+private const val DiagnosticsPage = 0
+private const val ConversationPage = 1
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -134,6 +141,7 @@ fun ParlorScreen(
       viewModel.start()
     }
   }
+  val pagerState = rememberPagerState(initialPage = ConversationPage) { 2 }
 
   Scaffold(
     modifier = modifier.fillMaxSize(),
@@ -182,7 +190,7 @@ fun ParlorScreen(
       )
     },
     bottomBar = {
-      if (!state.showSettings) {
+      if (!state.showSettings && pagerState.currentPage == ConversationPage) {
         TextInputBar(
           text = state.typedMessage,
           enabled = state.phase == ConversationPhase.Listening,
@@ -224,53 +232,119 @@ fun ParlorScreen(
       val density = LocalDensity.current
       val imeVisible = WindowInsets.ime.getBottom(density) > 0
       val bottomContentPadding = contentPadding.calculateBottomPadding()
-      Column(
+      HorizontalPager(
+        state = pagerState,
         modifier =
           Modifier.fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .padding(top = contentPadding.calculateTopPadding())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-      ) {
-        CameraStage(
-          state = state,
-          cameraAvailable = hasCameraPermission,
-          compact = imeVisible,
-          onToggleFacing = viewModel::toggleCameraFacing,
-          onFrame = viewModel::onCameraFrame,
-        )
-        StatusHeader(state = state)
-        LazyColumn(
-          modifier = Modifier.fillMaxWidth().weight(1f),
-          contentPadding = PaddingValues(bottom = bottomContentPadding + 4.dp),
-          verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-          items(state.turns.asReversed(), key = { it.id }) { turn ->
-            ConversationTurnCard(turn = turn)
-          }
-          item {
-            ModelAndVadPanel(
+            .padding(top = contentPadding.calculateTopPadding()),
+      ) { page ->
+        when (page) {
+          DiagnosticsPage ->
+            DiagnosticsPageContent(
               state = state,
               onSelectModel = viewModel::selectModel,
               onSelectLoadMode = viewModel::selectModelLoadMode,
               onOpenSettings = viewModel::openSettings,
             )
-          }
-          if (!hasRecordPermission) {
-            item {
-              Button(
-                onClick = {
-                  permissionLauncher.launch(
-                    arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
-                  )
-                },
-                modifier = Modifier.fillMaxWidth(),
-              ) {
-                Icon(Icons.Rounded.Mic, contentDescription = null)
-                Spacer(Modifier.size(8.dp))
-                Text("启用语音会话")
-              }
-            }
+          ConversationPage ->
+            ConversationPageContent(
+              state = state,
+              hasRecordPermission = hasRecordPermission,
+              hasCameraPermission = hasCameraPermission,
+              imeVisible = imeVisible,
+              bottomContentPadding = bottomContentPadding,
+              onToggleFacing = viewModel::toggleCameraFacing,
+              onFrame = viewModel::onCameraFrame,
+              onRequestPermissions = {
+                permissionLauncher.launch(
+                  arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+                )
+              },
+            )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun DiagnosticsPageContent(
+  state: ParlorUiState,
+  onSelectModel: (String) -> Unit,
+  onSelectLoadMode: (ModelLoadMode) -> Unit,
+  onOpenSettings: () -> Unit,
+) {
+  LazyColumn(
+    modifier =
+      Modifier.fillMaxSize()
+        .navigationBarsPadding()
+        .padding(horizontal = 16.dp, vertical = 12.dp),
+    contentPadding = PaddingValues(bottom = 12.dp),
+    verticalArrangement = Arrangement.spacedBy(14.dp),
+  ) {
+    item {
+      ModelAndVadPanel(
+        state = state,
+        onSelectModel = onSelectModel,
+        onSelectLoadMode = onSelectLoadMode,
+        onOpenSettings = onOpenSettings,
+      )
+    }
+  }
+}
+
+@Composable
+private fun ConversationPageContent(
+  state: ParlorUiState,
+  hasRecordPermission: Boolean,
+  hasCameraPermission: Boolean,
+  imeVisible: Boolean,
+  bottomContentPadding: Dp,
+  onToggleFacing: () -> Unit,
+  onFrame: (android.graphics.Bitmap) -> Unit,
+  onRequestPermissions: () -> Unit,
+) {
+  val turns = conversationTurnsNewestFirst(state.turns)
+  val listState = rememberLazyListState()
+  LaunchedEffect(turns.firstOrNull()?.id) {
+    if (turns.isNotEmpty()) {
+      listState.animateScrollToItem(0)
+    }
+  }
+
+  Column(
+    modifier =
+      Modifier.fillMaxSize()
+        .padding(horizontal = 16.dp, vertical = 12.dp),
+    verticalArrangement = Arrangement.spacedBy(14.dp),
+  ) {
+    CameraStage(
+      state = state,
+      cameraAvailable = hasCameraPermission,
+      compact = imeVisible,
+      onToggleFacing = onToggleFacing,
+      onFrame = onFrame,
+    )
+    StatusHeader(state = state)
+    LazyColumn(
+      state = listState,
+      modifier = Modifier.fillMaxWidth().weight(1f),
+      contentPadding = PaddingValues(bottom = bottomContentPadding + 4.dp),
+      verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+      items(turns, key = { it.id }) { turn ->
+        ConversationTurnCard(turn = turn)
+      }
+      if (!hasRecordPermission) {
+        item {
+          Button(
+            onClick = onRequestPermissions,
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Icon(Icons.Rounded.Mic, contentDescription = null)
+            Spacer(Modifier.size(8.dp))
+            Text("启用语音会话")
           }
         }
       }
@@ -754,6 +828,9 @@ private fun VadState.label(): String =
     VadState.PossibleSpeech -> "Possible"
     VadState.Speech -> "Speech"
   }
+
+internal fun conversationTurnsNewestFirst(turns: List<ConversationTurn>): List<ConversationTurn> =
+  turns.asReversed()
 
 private fun Float.formatPercent(): String = "%.1f".format(this)
 
