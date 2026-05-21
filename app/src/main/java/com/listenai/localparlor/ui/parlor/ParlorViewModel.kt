@@ -6,7 +6,7 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.listenai.localparlor.BuildConfig
-import com.listenai.localparlor.core.audio.EnergyVad
+import com.listenai.localparlor.core.audio.SherpaOnnxVad
 import com.listenai.localparlor.core.audio.VadConfig
 import com.listenai.localparlor.core.audio.VadDebugSnapshot
 import com.listenai.localparlor.core.audio.VadState
@@ -406,7 +406,7 @@ class ParlorViewModel(application: Application) : AndroidViewModel(application) 
       VoiceActivityRecorder(
           context = appContext,
           scope = viewModelScope,
-          vad = EnergyVad(_uiState.value.vadConfig),
+          vad = SherpaOnnxVad.create(appContext, _uiState.value.vadConfig),
           inputSuppressed = { inputSuppressed },
           onAmplitude = ::updateAmplitude,
           onVadDebug = ::updateVadDebug,

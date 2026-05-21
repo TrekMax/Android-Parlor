@@ -7,8 +7,8 @@ import kotlin.math.sqrt
 
 data class VadConfig(
   val sampleRate: Int = 16_000,
-  val positiveSpeechThreshold: Float = 0.04f,
-  val negativeSpeechThreshold: Float = 0.02f,
+  val positiveSpeechThreshold: Float = 0.50f,
+  val negativeSpeechThreshold: Float = 0.35f,
   val minSpeechMs: Long = 180,
   val redemptionMs: Long = 700,
   val preSpeechPadMs: Long = 300,
@@ -16,8 +16,8 @@ data class VadConfig(
 )
 
 fun VadConfig.sanitized(): VadConfig {
-  val positiveThreshold = positiveSpeechThreshold.coerceIn(0.005f, 0.30f)
-  val negativeThreshold = negativeSpeechThreshold.coerceIn(0.001f, positiveThreshold * 0.95f)
+  val positiveThreshold = positiveSpeechThreshold.coerceIn(0.01f, 0.99f)
+  val negativeThreshold = negativeSpeechThreshold.coerceIn(0.01f, positiveThreshold * 0.95f)
   return copy(
     sampleRate = sampleRate.coerceIn(8_000, 48_000),
     positiveSpeechThreshold = positiveThreshold,
@@ -27,6 +27,18 @@ fun VadConfig.sanitized(): VadConfig {
     preSpeechPadMs = preSpeechPadMs.coerceIn(0L, 1_000L),
     maxSpeechMs = maxSpeechMs.coerceIn(1_000L, 60_000L),
   )
+}
+
+interface VoiceActivityDetector : AutoCloseable {
+  val config: VadConfig
+
+  val state: VadState
+
+  fun reset()
+
+  fun acceptFrame(frame: ByteArray, nowMs: Long, inputSuppressed: Boolean = false): VadEvent
+
+  override fun close() = Unit
 }
 
 enum class VadState {
@@ -55,7 +67,7 @@ sealed interface VadEvent {
   data class SpeechEnded(val pcm: ByteArray) : VadEvent
 }
 
-class EnergyVad(val config: VadConfig = VadConfig()) {
+class EnergyVad(override val config: VadConfig = VadConfig()) : VoiceActivityDetector {
   private val frameMs = 20L
   private val preSpeechFrames = ceil(config.preSpeechPadMs / frameMs.toDouble()).toInt()
   private val preSpeechBuffer = ArrayDeque<ByteArray>()
@@ -64,10 +76,10 @@ class EnergyVad(val config: VadConfig = VadConfig()) {
   private var speechStartMs = 0L
   private var lastSpeechMs = 0L
 
-  var state: VadState = VadState.Idle
+  override var state: VadState = VadState.Idle
     private set
 
-  fun reset() {
+  override fun reset() {
     state = VadState.Idle
     possibleSpeechStartMs = 0L
     speechStartMs = 0L
@@ -76,7 +88,11 @@ class EnergyVad(val config: VadConfig = VadConfig()) {
     speechBuffer.reset()
   }
 
-  fun acceptFrame(frame: ByteArray, nowMs: Long, inputSuppressed: Boolean = false): VadEvent {
+  override fun acceptFrame(
+    frame: ByteArray,
+    nowMs: Long,
+    inputSuppressed: Boolean,
+  ): VadEvent {
     val amplitude = normalizedRms(frame)
     if (inputSuppressed) {
       rememberPreSpeech(frame)

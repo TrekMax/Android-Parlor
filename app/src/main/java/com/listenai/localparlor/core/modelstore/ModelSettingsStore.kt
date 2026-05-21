@@ -43,12 +43,22 @@ class ModelSettingsStore(context: Context) {
   var vadConfig: VadConfig
     get() {
       val defaults = VadConfig()
+      val hasSherpaVadConfig =
+        prefs.getString(KEY_VAD_ENGINE_VERSION, null) == VAD_ENGINE_SHERPA_ONNX
       return VadConfig(
           sampleRate = prefs.getInt(KEY_VAD_SAMPLE_RATE, defaults.sampleRate),
           positiveSpeechThreshold =
-            prefs.getFloat(KEY_VAD_POSITIVE_THRESHOLD, defaults.positiveSpeechThreshold),
+            if (hasSherpaVadConfig) {
+              prefs.getFloat(KEY_VAD_POSITIVE_THRESHOLD, defaults.positiveSpeechThreshold)
+            } else {
+              defaults.positiveSpeechThreshold
+            },
           negativeSpeechThreshold =
-            prefs.getFloat(KEY_VAD_NEGATIVE_THRESHOLD, defaults.negativeSpeechThreshold),
+            if (hasSherpaVadConfig) {
+              prefs.getFloat(KEY_VAD_NEGATIVE_THRESHOLD, defaults.negativeSpeechThreshold)
+            } else {
+              defaults.negativeSpeechThreshold
+            },
           minSpeechMs = prefs.getLong(KEY_VAD_MIN_SPEECH_MS, defaults.minSpeechMs),
           redemptionMs = prefs.getLong(KEY_VAD_REDEMPTION_MS, defaults.redemptionMs),
           preSpeechPadMs = prefs.getLong(KEY_VAD_PRE_SPEECH_PAD_MS, defaults.preSpeechPadMs),
@@ -60,6 +70,7 @@ class ModelSettingsStore(context: Context) {
       val sanitized = value.sanitized()
       prefs
         .edit()
+        .putString(KEY_VAD_ENGINE_VERSION, VAD_ENGINE_SHERPA_ONNX)
         .putInt(KEY_VAD_SAMPLE_RATE, sanitized.sampleRate)
         .putFloat(KEY_VAD_POSITIVE_THRESHOLD, sanitized.positiveSpeechThreshold)
         .putFloat(KEY_VAD_NEGATIVE_THRESHOLD, sanitized.negativeSpeechThreshold)
@@ -75,6 +86,8 @@ class ModelSettingsStore(context: Context) {
     private const val KEY_DOWNLOAD_URL = "download_url"
     private const val KEY_ACTIVE_DOWNLOAD_WORK_ID = "active_download_work_id"
     private const val KEY_MODEL_LOAD_MODE = "model_load_mode"
+    private const val KEY_VAD_ENGINE_VERSION = "vad_engine_version"
+    private const val VAD_ENGINE_SHERPA_ONNX = "sherpa_onnx"
     private const val KEY_VAD_SAMPLE_RATE = "vad_sample_rate"
     private const val KEY_VAD_POSITIVE_THRESHOLD = "vad_positive_threshold"
     private const val KEY_VAD_NEGATIVE_THRESHOLD = "vad_negative_threshold"

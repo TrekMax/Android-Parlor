@@ -19,7 +19,7 @@ import kotlinx.coroutines.withContext
 class VoiceActivityRecorder(
   private val context: Context,
   private val scope: CoroutineScope,
-  private val vad: EnergyVad = EnergyVad(),
+  private val vad: VoiceActivityDetector = EnergyVad(),
   private val inputSuppressed: () -> Boolean,
   private val onAmplitude: (Float) -> Unit,
   private val onVadDebug: (VadDebugSnapshot) -> Unit = {},
@@ -52,6 +52,7 @@ class VoiceActivityRecorder(
     }
     audioRecord = null
     vad.reset()
+    vad.close()
   }
 
   @SuppressLint("MissingPermission")
@@ -138,6 +139,7 @@ class VoiceActivityRecorder(
         release()
       }
       if (audioRecord == recorder) audioRecord = null
+      vad.close()
     }
   }
 

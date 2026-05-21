@@ -4,7 +4,7 @@ Local Parlor 是一个参考 `parlor` 与 Google AI Edge `gallery` 构建的 And
 
 ## 当前能力
 
-- 免按键语音交互：`AudioRecord` 持续采集，`EnergyVad` 自动判断说话开始和结束。
+- 免按键语音交互：`AudioRecord` 持续采集，`SherpaOnnxVad` 自动判断说话开始和结束。
 - 摄像头辅助理解：摄像头打开时，说话结束会抓取最近一帧并随音频提交给模型。
 - 语音转写展示：模型先转写音频，界面先显示用户原话，再展示回答。
 - 对话式回答：LiteRT-LM 接收音频、可选画面和短提示，回答保持短、自然、口语化。
@@ -45,7 +45,7 @@ DEFAULT_TTS_VOICE_NAME=your_android_tts_voice \
 
 ## VAD 配置
 
-设置页提供唤醒阈值、结束阈值、最短语音时长和静音结束时长。配置会保存到本机偏好设置，并在录音器重建后生效。调试时可结合主页 VAD 面板和 Logcat 中的 `VoiceActivityRecorder` 日志观察状态转换。
+设置页提供 Sherpa ONNX VAD 的唤醒阈值、结束阈值、最短语音时长和静音结束时长。配置会保存到本机偏好设置，并在录音器重建后生效。调试时可结合主页 VAD 面板和 Logcat 中的 `VoiceActivityRecorder` 日志观察状态转换。
 
 ## 常用命令
 

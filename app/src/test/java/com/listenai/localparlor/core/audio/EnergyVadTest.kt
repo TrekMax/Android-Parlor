@@ -6,6 +6,28 @@ import org.junit.Test
 
 class EnergyVadTest {
   @Test
+  fun energyVad_canBeUsedThroughDetectorContract() {
+    val detector: VoiceActivityDetector =
+      EnergyVad(
+        VadConfig(
+          positiveSpeechThreshold = 0.30f,
+          negativeSpeechThreshold = 0.18f,
+          minSpeechMs = 120,
+          redemptionMs = 160,
+          preSpeechPadMs = 40,
+        )
+      )
+    val events = mutableListOf<VadEvent>()
+
+    repeat(2) { events += detector.acceptFrame(silenceFrame(), nowMs = it * 40L) }
+    repeat(4) { events += detector.acceptFrame(speechFrame(), nowMs = 80L + it * 40L) }
+    repeat(5) { events += detector.acceptFrame(silenceFrame(), nowMs = 240L + it * 40L) }
+
+    assertTrue(events.any { it is VadEvent.SpeechStarted })
+    assertTrue(events.any { it is VadEvent.SpeechEnded })
+  }
+
+  @Test
   fun acceptFrame_detectsSpeechStartAndEndAfterRedemption() {
     val vad =
       EnergyVad(
@@ -56,8 +78,8 @@ class EnergyVadTest {
         .sanitized()
 
     assertEquals(8_000, config.sampleRate)
-    assertEquals(0.30f, config.positiveSpeechThreshold, 0.0001f)
-    assertEquals(0.285f, config.negativeSpeechThreshold, 0.0001f)
+    assertEquals(0.40f, config.positiveSpeechThreshold, 0.0001f)
+    assertEquals(0.38f, config.negativeSpeechThreshold, 0.0001f)
     assertEquals(40L, config.minSpeechMs)
     assertEquals(100L, config.redemptionMs)
     assertEquals(0L, config.preSpeechPadMs)
@@ -66,7 +88,8 @@ class EnergyVadTest {
 
   @Test
   fun defaultConfig_detectsModerateMicSpeech() {
-    val vad = EnergyVad()
+    val vad =
+      EnergyVad(VadConfig(positiveSpeechThreshold = 0.04f, negativeSpeechThreshold = 0.02f))
     val events = mutableListOf<VadEvent>()
 
     repeat(4) { events += vad.acceptFrame(silenceFrame(), nowMs = it * 20L) }

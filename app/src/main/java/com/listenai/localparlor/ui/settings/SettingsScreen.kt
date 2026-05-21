@@ -235,14 +235,14 @@ private fun VadConfigSection(
         label = "唤醒阈值",
         value = config.positiveSpeechThreshold,
         valueText = "${(config.positiveSpeechThreshold * 100).formatOneDecimal()}%",
-        valueRange = 0.005f..0.18f,
+        valueRange = 0.10f..0.90f,
         onValueChange = onPositiveThresholdChange,
       )
       FloatSliderRow(
         label = "结束阈值",
         value = config.negativeSpeechThreshold,
         valueText = "${(config.negativeSpeechThreshold * 100).formatOneDecimal()}%",
-        valueRange = 0.001f..0.12f,
+        valueRange = 0.05f..0.85f,
         onValueChange = onNegativeThresholdChange,
       )
       LongSliderRow(

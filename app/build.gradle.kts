@@ -30,6 +30,9 @@ android {
         buildConfigField("String", "TTS_VOICE_DESCRIPTION", configString("TTS_VOICE_DESCRIPTION", "年轻女性，普通话标准，声音清晰自然，音色稳定，语速适中。"))
         buildConfigField("String", "TTS_REFERENCE_AUDIO", configString("TTS_REFERENCE_AUDIO", ""))
         buildConfigField("String", "TTS_REFERENCE_TEXT", configString("TTS_REFERENCE_TEXT", ""))
+        ndk {
+          abiFilters += "arm64-v8a"
+        }
     }
 
     buildTypes {
